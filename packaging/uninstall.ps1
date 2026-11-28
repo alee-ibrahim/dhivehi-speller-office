@@ -27,6 +27,17 @@ function Remove-ForHive([string]$hive) {
     if (-not $props) { Remove-Item $ov }
   }
   Remove-Item -Force -ErrorAction SilentlyContinue "Registry::$hive\Software\Microsoft\Active Setup\Installed Components\$Guid"
+  # Companion Word add-in: its Word key (the ProgId is this project's own), and a per-user
+  # COM class only when it points into the install folder.
+  $wk = "Registry::$hive\Software\Microsoft\Office\Word\Addins\DhivehiSpeller.Connect"
+  if (Test-Path $wk) { Remove-Item -Recurse -Force $wk; "removed $wk" }
+  $clsid = "Registry::$hive\Software\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}"
+  $cb = (Get-ItemProperty "$clsid\InprocServer32" -ErrorAction SilentlyContinue).CodeBase
+  if ($cb -and ($cb -replace '/', '\').ToLower().Contains($tgt)) {
+    foreach ($k in "Registry::$hive\Software\Classes\DhivehiSpeller.Connect", $clsid) {
+      if (Test-Path $k) { Remove-Item -Recurse -Force $k; "removed $k" }
+    }
+  }
 }
 Get-ChildItem Registry::HKEY_USERS | Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' } | ForEach-Object { Remove-ForHive $_.Name }
 # Profiles whose hive is not loaded: load, clean, unload.
@@ -41,6 +52,11 @@ Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $loaded 
   }
 }
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\$Guid"
+$mcb = (Get-ItemProperty 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}\InprocServer32' -ErrorAction SilentlyContinue).CodeBase
+if ($mcb -and ($mcb -replace '/', '\').ToLower().Contains($tgt)) {
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}', 'HKLM:\SOFTWARE\Classes\DhivehiSpeller.Connect'
+  'removed machine COM registration of the Word add-in'
+}
 Set-Location $env:TEMP
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Target
 if (Test-Path $Target) { Write-Warning "$Target still present (in use? close Word and run again)" } else { "removed $Target" }

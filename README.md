@@ -11,13 +11,34 @@ in. No add-in, no cloud service, no runtime to install.
 > The speller interface was implemented from public sources only; see
 > [SOURCES.md](SOURCES.md).
 
+## Text marked "Do not check spelling"
+
+Word skips text marked *Do not check spelling* and documents saved with *Hide
+spelling errors*, and many Dhivehi documents carry such marks (often on
+headings, or on everything). The installer therefore also adds a small Word
+add-in (`DhivehiSpellerAddin.dll`, .NET Framework 4.8, in the install folder).
+On every document Word opens or creates it:
+
+- clears *Do not check spelling* on Thaana text only (Latin and other text keep
+  their setting) and tags that text Divehi;
+- turns *Hide spelling errors in this document* back off;
+- keeps the document unmodified: if it had no unsaved changes, Word still
+  sees none, so nothing is written unless the user saves;
+- never creates tracked changes, and skips read-only and protected documents.
+
+It takes a few tens of milliseconds on a normal document; the worst case seen,
+114 pages all marked *Do not check spelling*, takes about 3 seconds once, on open.
+
 ## What it checks
 
 - A word is accepted when it is a corpus form, a Radheef headword, a
   headword plus a suffix chain seen in the corpus (with the sukun/fili change
   and sandhi at the join), two common words written together, a word with
   މި / އެ / ނު in front or a clitic (ތޯ, އޭ, މެ …) after it, or any of these
-  with dotted letters written plain.
+  with dotted letters written plain. A dotted word whose plain spelling is
+  itself a slip of a common word (ޤާނުނު) is flagged, and so is a partly dotted
+  spelling (ހައްޤު, ޙައްގު) when a consistently dotted one is far more common;
+  both the plain and the dotted spelling are suggested.
 - Rare corpus forms that are one slip from a much more common form are
   treated as typos.
 - Suggestions (up to 3) are ranked by an edit distance tuned to the Divehi
@@ -101,7 +122,8 @@ security allow them.
 |---|---|
 | `crates/dvspell` | the engine (Thaana distance, rules, suggestions), data embedded |
 | `crates/dvspell-office` | `dvspell64.dll`, the Office speller |
-| `crates/dvspell-register` | `dvspell-register.exe`: per-user registration; `--remove`, `--status` |
+| `crates/dvspell-register` | `dvspell-register.exe`: per-user registration (speller + add-in); `--remove`, `--status` |
+| `addin/` | `DhivehiSpellerAddin.dll`, the Word add-in (built with the in-box .NET Framework compiler) |
 | `crates/dv-speller` | `dv-speller.exe`: backend for Tino Didriksen's office speller bridge (below) |
 | `crates/dvspell-tool` | accuracy report on your own text (`eval`), benchmark, direct DLL test |
 
@@ -112,7 +134,9 @@ text, one paragraph per line. Set `DVSPELL_EVAL_FILES` (paths separated by
 
 `test/remote/` tests a real Word installation on a separate test PC over
 PowerShell remoting: it installs, drives a hidden Word through COM, measures
-latency, feeds it hostile input, uninstalls and verifies the undo.
+latency, feeds it hostile input, checks the add-in (`addintest.ps1`),
+uninstalls and verifies the undo. `make-test-docs.py` writes .docx files with
+marked Thaana for trying the add-in by hand.
 
 ## Alternative: Tino Didriksen's bridge
 

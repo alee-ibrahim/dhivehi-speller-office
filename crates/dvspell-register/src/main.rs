@@ -22,6 +22,7 @@ const LOCALE: &str = "dv-MV";
 const OVERRIDE: &str = r"Software\Microsoft\Shared Tools\Proofing Tools\1.0\Override";
 const DISABLED: &[&str] = &[r"Software\Microsoft\Office\16.0\Word\Resiliency\DisabledItems"];
 const HKCU: isize = 0x8000_0001u32 as i32 as isize;
+const HKLM: isize = 0x8000_0002u32 as i32 as isize;
 const KEY_ALL: u32 = 0xF003F;
 
 #[link(name = "advapi32")]
@@ -33,6 +34,7 @@ unsafe extern "system" {
     fn RegEnumValueW(k: isize, i: u32, name: *mut u16, nlen: *mut u32, r: *mut u32, typ: *mut u32, data: *mut u8, dlen: *mut u32) -> i32;
     fn RegDeleteValueW(k: isize, name: *const u16) -> i32;
     fn RegDeleteKeyW(k: isize, sub: *const u16) -> i32;
+    fn RegDeleteTreeW(k: isize, sub: *const u16) -> i32;
     fn RegCloseKey(k: isize) -> i32;
 }
 
@@ -59,6 +61,15 @@ fn set_sz(k: &Key, name: &str, val: &str) -> i32 {
     let v = w(val);
     unsafe { RegSetValueExW(k.0, w(name).as_ptr(), 0, 1, v.as_ptr() as *const u8, (v.len() * 2) as u32) }
 }
+fn set_dword(k: &Key, name: &str, val: u32) -> i32 {
+    unsafe { RegSetValueExW(k.0, w(name).as_ptr(), 0, 4, &val as *const u32 as *const u8, 4) }
+}
+fn get_dword(k: &Key, name: &str) -> Option<u32> {
+    let mut v = 0u32;
+    let mut len = 4u32;
+    let mut typ = 0;
+    (unsafe { RegQueryValueExW(k.0, w(name).as_ptr(), std::ptr::null_mut(), &mut typ, &mut v as *mut u32 as *mut u8, &mut len) } == 0).then_some(v)
+}
 fn get_sz(k: &Key, name: &str) -> Option<String> {
     let mut buf = vec![0u16; 1024];
     let mut len = (buf.len() * 2) as u32;
@@ -68,6 +79,87 @@ fn get_sz(k: &Key, name: &str) -> Option<String> {
     }
     let n = (len as usize / 2).min(buf.len());
     Some(String::from_utf16_lossy(&buf[..n]).trim_end_matches('\0').to_string())
+}
+
+// The companion COM add-in (addin/DhivehiSpellerAddin.cs) re-enables checking on
+// Thaana text marked "Do not check spelling". Registered per user, no regasm.
+const ADDIN_DLL: &str = "DhivehiSpellerAddin.dll";
+const ADDIN_CLSID: &str = "{5870369D-956F-4F74-AE69-41A1EA61F28A}";
+const ADDIN_PROGID: &str = "DhivehiSpeller.Connect";
+const ADDIN_ASSEMBLY: &str = "DhivehiSpellerAddin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null";
+const WORD_ADDINS: &str = r"Software\Microsoft\Office\Word\Addins";
+
+fn register_addin(dir: &Path) -> i32 {
+    let dll = dir.join(ADDIN_DLL);
+    if !dll.exists() {
+        return 0;
+    }
+    let codebase = format!("file:///{}", dll.to_string_lossy().replace('\\', "/"));
+    let clsid = format!(r"Software\Classes\CLSID\{ADDIN_CLSID}");
+    let mut rv = 0;
+    // A machine install (install.ps1) registers the class in HKLM: COM ignores
+    // per-user classes in elevated processes, so HKLM is the reliable place.
+    // A per-user install has no HKLM entry and registers the class in HKCU.
+    let machine = {
+        let mut h = 0;
+        let sub = w(&format!(r"{clsid}\InprocServer32"));
+        let k = (unsafe { RegOpenKeyExW(HKLM, sub.as_ptr(), 0, 0x20019, &mut h) } == 0).then_some(Key(h));
+        k.and_then(|k| get_sz(&k, "CodeBase")).is_some_and(|c| c.eq_ignore_ascii_case(&codebase))
+    };
+    if !machine {
+        for sub in ["InprocServer32", r"InprocServer32\1.0.0.0"] {
+            let k = match create(&format!(r"{clsid}\{sub}")) {
+                Ok(k) => k,
+                Err(e) => return e,
+            };
+            if sub == "InprocServer32" {
+                rv |= set_sz(&k, "", "mscoree.dll");
+                rv |= set_sz(&k, "ThreadingModel", "Both");
+            }
+            rv |= set_sz(&k, "Class", ADDIN_PROGID);
+            rv |= set_sz(&k, "Assembly", ADDIN_ASSEMBLY);
+            rv |= set_sz(&k, "RuntimeVersion", "v4.0.30319");
+            rv |= set_sz(&k, "CodeBase", &codebase);
+        }
+        for (key, val) in [
+            (format!(r"{clsid}\ProgId"), ADDIN_PROGID),
+            (format!(r"Software\Classes\{ADDIN_PROGID}"), ADDIN_PROGID),
+            (format!(r"Software\Classes\{ADDIN_PROGID}\CLSID"), ADDIN_CLSID),
+        ] {
+            match create(&key) {
+                Ok(k) => rv |= set_sz(&k, "", val),
+                Err(e) => return e,
+            }
+        }
+    }
+    match create(&format!(r"{WORD_ADDINS}\{ADDIN_PROGID}")) {
+        Ok(k) => {
+            rv |= set_sz(&k, "FriendlyName", "Dhivehi Speller");
+            rv |= set_sz(&k, "Description", "Spell-checks Thaana text even where it is marked Do not check spelling");
+            rv |= set_dword(&k, "LoadBehavior", 3);
+        }
+        Err(e) => return e,
+    }
+    println!("registered Word add-in {ADDIN_PROGID} -> {}", dll.display());
+    rv
+}
+
+fn remove_addin(dir: &Path) {
+    let clsid = format!(r"Software\Classes\CLSID\{ADDIN_CLSID}");
+    let d = dir.to_string_lossy().to_lowercase();
+    let class_ours = open(&format!(r"{clsid}\InprocServer32"))
+        .and_then(|k| get_sz(&k, "CodeBase"))
+        .map(|c| c.replace('/', "\\").to_lowercase().contains(&d));
+    // No per-user class (machine install): the Word add-in key is ours when this folder holds the add-in.
+    if class_ours == Some(false) || (class_ours.is_none() && !dir.join(ADDIN_DLL).exists()) {
+        return;
+    }
+    for k in [format!(r"{WORD_ADDINS}\{ADDIN_PROGID}"), format!(r"Software\Classes\{ADDIN_PROGID}"), clsid] {
+        if unsafe { RegDeleteTreeW(HKCU, w(&k).as_ptr()) } == 0 {
+            unsafe { RegDeleteKeyW(HKCU, w(&k).as_ptr()) };
+            println!("removed HKCU\\{k}");
+        }
+    }
 }
 
 fn here() -> PathBuf {
@@ -105,7 +197,7 @@ fn register(dir: &Path) -> i32 {
         return 2;
     }
     println!("registered HKCU\\{key} -> {}", dir.display());
-    rv
+    rv | register_addin(dir)
 }
 
 fn ours(dir: &Path, k: &Key) -> bool {
@@ -114,6 +206,7 @@ fn ours(dir: &Path, k: &Key) -> bool {
 }
 
 fn remove(dir: &Path) -> i32 {
+    remove_addin(dir);
     let key = format!(r"{OVERRIDE}\{LOCALE}");
     if let Some(k) = open(&key) {
         if ours(dir, &k) {
@@ -164,6 +257,9 @@ fn status() -> i32 {
             }
         }
         None => println!("HKCU\\{key}: not registered"),
+    }
+    if let Some(k) = open(&format!(r"{WORD_ADDINS}\{ADDIN_PROGID}")) {
+        println!("Word add-in {ADDIN_PROGID}: LoadBehavior = {}", get_dword(&k, "LoadBehavior").unwrap_or(0));
     }
     0
 }
