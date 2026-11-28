@@ -92,3 +92,28 @@ fn word_protocol() {
     e.add_user_word(&u("މިކސން"));
     assert_eq!(a("0 މިކސން"), "*", "user word");
 }
+
+#[test]
+fn thikijehi() {
+    let dv = dvspell::shipped();
+    let k = |w: &str| dv.known(&u(w));
+    let first = |w: &str| s(&dv.suggest(&u(w), 3)[0]);
+    // Correct dotted and plain spellings stay accepted.
+    for w in ["ޤާނޫނު", "ގާނޫނު", "ޙައްޤު", "ހައްގު", "މަޖްލިސް", "މަޢުލޫމާތު", "މައުލޫމާތު", "ޝަޢުޤުވެރިކަން", "ޚަބަރު", "ފުރުޞަތު", "ޤާނޫނުތަކާއި", "އިޞްލާޙު", "އިސްލާހު"] {
+        assert!(k(w), "{w} should be accepted");
+    }
+    // A misspelt dotted word is not accepted through a misspelt plain one; the dotted form comes first.
+    assert!(!k("ޤާނުނު"));
+    assert_eq!(first("ޤާނުނު"), "ޤާނޫނު");
+    assert!(!k("ޤާނޫނ") && first("ޤާނޫނ") == "ޤާނޫނު");
+    assert!(!k("ފުރުޞަތ") && first("ފުރުޞަތ") == "ފުރުޞަތު");
+    // Partly dotted slips are flagged; both the plain and the dotted spelling are offered.
+    for (w, want) in [("ޙައްގު", ["ހައްގު", "ޙައްޤު"]), ("ހައްޤު", ["ޙައްޤު", "ހައްގު"]), ("އިސްލާޙު", ["އިސްލާހު", "އިޞްލާޙު"])] {
+        assert!(!k(w), "{w} should be flagged");
+        let sg: Vec<String> = dv.suggest(&u(w), 3).iter().map(|x| s(x)).collect();
+        assert!(want.iter().all(|x| sg.contains(&x.to_string())), "{w}: {sg:?}");
+        assert!(!sg.iter().any(|x| x == "ހައްޤު" || x == "ޙައްގު"), "no partly dotted suggestion: {sg:?}");
+    }
+    // A plain typo of a dotted word gets a correct spelling.
+    assert!(!k("ފުރުސަތ") && ["ފުރުސަތު", "ފުރުޞަތު"].contains(&first("ފުރުސަތ").as_str()));
+}

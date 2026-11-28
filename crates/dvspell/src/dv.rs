@@ -24,6 +24,23 @@ pub mod params {
     pub const NEAR_COMMON_MIN_COUNT: u32 = 2000;
     pub const NEAR_COMMON_MAX_DIST: f64 = 0.6;
     pub const CORPUS_STEM_MIN_COUNT: u32 = 300;
+    /// A plain spelling reached by folding dotted letters is a typo when it is
+    /// this rare and a form this many times as common is one cheap edit away
+    /// (the build-time suspect test, applied at run time to folded words).
+    pub const SUSPECT_MAX_COUNT: u32 = 300;
+    pub const SUSPECT_MAX_DIST: f64 = 0.7;
+    pub fn suspect_ratio(count: u32) -> f64 {
+        if count <= 30 {
+            40.0
+        } else if count <= 100 {
+            150.0
+        } else {
+            600.0
+        }
+    }
+    /// A partly dotted spelling is a slip when a more fully dotted spelling of
+    /// the same word is at least this many times as common (ހައްޤު, ޙައްގު -> ޙައްޤު).
+    pub const MIXED_DOTS_RATIO: u32 = 5;
 }
 use params::*;
 
@@ -58,6 +75,9 @@ pub struct DvSpeller {
     cand_freq: Vec<u32>,
     index: FxHashMap<Word, Vec<u32>>,
     allow: FxHashSet<Word>,
+    /// Plain spelling -> corpus forms with dotted letters that fold to it.
+    by_fold: FxHashMap<Word, Vec<u32>>,
+    dotted_forms: Vec<Word>,
     prefixes: Vec<Vec<Ch>>,
     clitics: Vec<Vec<Ch>>,
     cache: Mutex<FxHashMap<Word, bool>>,
@@ -175,6 +195,15 @@ impl DvSpeller {
         for l in index.values_mut() {
             l.sort_by(|&a, &b| cand_freq[b as usize].cmp(&cand_freq[a as usize]));
         }
+        let mut by_fold: FxHashMap<Word, Vec<u32>> = FxHashMap::default();
+        let mut dotted_forms: Vec<Word> = Vec::new();
+        for w in &order {
+            let f = fold_dotted(w);
+            if *f != **w {
+                by_fold.entry(f.into()).or_default().push(dotted_forms.len() as u32);
+                dotted_forms.push(w.clone());
+            }
+        }
         let mut allow = FxHashSet::default();
         for a in DV_ALLOW {
             allow.insert(u(a).into_boxed_slice());
@@ -192,6 +221,8 @@ impl DvSpeller {
             cand_freq,
             index,
             allow,
+            by_fold,
+            dotted_forms,
             prefixes: PREFIXES.iter().map(|p| u(p)).collect(),
             clitics: CLITICS.iter().map(|p| u(p)).collect(),
             cache: Mutex::new(FxHashMap::default()),
@@ -337,6 +368,63 @@ impl DvSpeller {
         self.allow.contains(w) || self.seen(w) || self.heads.contains(w) || self.wraps_seen(w) || (self.derived(w) && !self.near_common(w))
     }
 
+    /// A rare plain form one cheap edit from a far more common one (the
+    /// build-time suspect test). Used on a dotted word's folded spelling, so
+    /// a misspelt dotted word is not accepted through a misspelt plain one.
+    fn rare_near_common(&self, f: &[Ch]) -> bool {
+        let c = self.count(f);
+        if c == 0 || c > SUSPECT_MAX_COUNT || self.heads.contains(f) {
+            return false;
+        }
+        let need = suspect_ratio(c) * c as f64;
+        let mut hit = false;
+        skeleton_edits(&skeleton(f), |k| {
+            if let Some(l) = self.index.get(k) {
+                for &id in l {
+                    let cand = &self.cands[id as usize];
+                    if &**cand == f || (self.cand_freq[id as usize] as f64) < need {
+                        continue;
+                    }
+                    if thaana_distance(f, cand, SUSPECT_MAX_DIST) <= SUSPECT_MAX_DIST {
+                        hit = true;
+                        return true;
+                    }
+                }
+            }
+            false
+        });
+        hit
+    }
+
+    /// Partly dotted: a spelling of the same word with these dotted letters
+    /// and more is MIXED_DOTS_RATIO times as common (ހައްޤު / ޙައްގު for ޙައްޤު).
+    fn mixed_dots(&self, w: &[Ch]) -> bool {
+        let f = fold_dotted(w);
+        if f == w || self.heads.contains(w) || self.allow.contains(w) {
+            return false;
+        }
+        let Some(ids) = self.by_fold.get(f.as_slice()) else { return false };
+        let cw = self.count(w).max(1);
+        ids.iter().any(|&id| {
+            let v = &self.dotted_forms[id as usize];
+            if &**v == w || v.len() != w.len() || self.count(v) < MIXED_DOTS_RATIO * cw {
+                return false;
+            }
+            // v keeps every dotted letter of w and has at least one more.
+            let mut more = false;
+            for i in 0..w.len() {
+                let (dw, dv) = (fold_char(w[i]) != w[i], fold_char(v[i]) != v[i]);
+                if dw && v[i] != w[i] {
+                    return false;
+                }
+                if dv && !dw {
+                    more = true;
+                }
+            }
+            more
+        })
+    }
+
     /// True when the word is spelt correctly (or we cannot tell). Cached.
     pub fn known(&self, w: &[Ch]) -> bool {
         if let Ok(c) = self.cache.lock() {
@@ -344,10 +432,10 @@ impl DvSpeller {
                 return v;
             }
         }
-        let mut v = self.plain_known(w);
+        let mut v = self.plain_known(w) && !self.mixed_dots(w);
         if !v {
             let f = fold_dotted(w);
-            v = f != w && self.plain_known(&f);
+            v = f != w && !self.mixed_dots(w) && self.plain_known(&f) && !self.rare_near_common(&f);
         }
         if let Ok(mut c) = self.cache.lock() {
             if c.len() > 200_000 {
@@ -379,7 +467,8 @@ impl DvSpeller {
                 if let Some(l) = self.index.get(key) {
                     for &id in l {
                         let cand = &self.cands[id as usize];
-                        if &**cand == w || !tried.insert(id) {
+                        // Never offer a partly dotted slip (ހައްޤު) as a correction.
+                        if &**cand == w || !tried.insert(id) || self.mixed_dots(cand) {
                             continue;
                         }
                         let d = thaana_distance(w, cand, max);
