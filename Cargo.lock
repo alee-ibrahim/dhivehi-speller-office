@@ -40,6 +40,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dvspell-addin"
+version = "0.1.0"
+
+[[package]]
 name = "dvspell-office"
 version = "0.1.0"
 dependencies = [

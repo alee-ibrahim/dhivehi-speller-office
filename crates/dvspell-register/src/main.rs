@@ -81,12 +81,12 @@ fn get_sz(k: &Key, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..n]).trim_end_matches('\0').to_string())
 }
 
-// The companion COM add-in (addin/DhivehiSpellerAddin.cs) re-enables checking on
-// Thaana text marked "Do not check spelling". Registered per user, no regasm.
-const ADDIN_DLL: &str = "DhivehiSpellerAddin.dll";
+// The companion Word add-in (crates/dvspell-addin, dvspell_addin.dll): re-enables
+// checking on Thaana text marked "Do not check spelling". A native in-process
+// COM server, registered without regsvr32.
+const ADDIN_DLL: &str = "dvspell_addin.dll";
 const ADDIN_CLSID: &str = "{5870369D-956F-4F74-AE69-41A1EA61F28A}";
 const ADDIN_PROGID: &str = "DhivehiSpeller.Connect";
-const ADDIN_ASSEMBLY: &str = "DhivehiSpellerAddin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null";
 const WORD_ADDINS: &str = r"Software\Microsoft\Office\Word\Addins";
 
 fn register_addin(dir: &Path) -> i32 {
@@ -94,7 +94,7 @@ fn register_addin(dir: &Path) -> i32 {
     if !dll.exists() {
         return 0;
     }
-    let codebase = format!("file:///{}", dll.to_string_lossy().replace('\\', "/"));
+    let path = dll.to_string_lossy().into_owned();
     let clsid = format!(r"Software\Classes\CLSID\{ADDIN_CLSID}");
     let mut rv = 0;
     // A machine install (install.ps1) registers the class in HKLM: COM ignores
@@ -104,22 +104,15 @@ fn register_addin(dir: &Path) -> i32 {
         let mut h = 0;
         let sub = w(&format!(r"{clsid}\InprocServer32"));
         let k = (unsafe { RegOpenKeyExW(HKLM, sub.as_ptr(), 0, 0x20019, &mut h) } == 0).then_some(Key(h));
-        k.and_then(|k| get_sz(&k, "CodeBase")).is_some_and(|c| c.eq_ignore_ascii_case(&codebase))
+        k.and_then(|k| get_sz(&k, "")).is_some_and(|c| c.eq_ignore_ascii_case(&path))
     };
     if !machine {
-        for sub in ["InprocServer32", r"InprocServer32\1.0.0.0"] {
-            let k = match create(&format!(r"{clsid}\{sub}")) {
-                Ok(k) => k,
-                Err(e) => return e,
-            };
-            if sub == "InprocServer32" {
-                rv |= set_sz(&k, "", "mscoree.dll");
-                rv |= set_sz(&k, "ThreadingModel", "Both");
+        match create(&format!(r"{clsid}\InprocServer32")) {
+            Ok(k) => {
+                rv |= set_sz(&k, "", &path);
+                rv |= set_sz(&k, "ThreadingModel", "Apartment");
             }
-            rv |= set_sz(&k, "Class", ADDIN_PROGID);
-            rv |= set_sz(&k, "Assembly", ADDIN_ASSEMBLY);
-            rv |= set_sz(&k, "RuntimeVersion", "v4.0.30319");
-            rv |= set_sz(&k, "CodeBase", &codebase);
+            Err(e) => return e,
         }
         for (key, val) in [
             (format!(r"{clsid}\ProgId"), ADDIN_PROGID),
@@ -148,8 +141,8 @@ fn remove_addin(dir: &Path) {
     let clsid = format!(r"Software\Classes\CLSID\{ADDIN_CLSID}");
     let d = dir.to_string_lossy().to_lowercase();
     let class_ours = open(&format!(r"{clsid}\InprocServer32"))
-        .and_then(|k| get_sz(&k, "CodeBase"))
-        .map(|c| c.replace('/', "\\").to_lowercase().contains(&d));
+        .and_then(|k| get_sz(&k, ""))
+        .map(|c| c.to_lowercase().contains(&d));
     // No per-user class (machine install): the Word add-in key is ours when this folder holds the add-in.
     if class_ours == Some(false) || (class_ours.is_none() && !dir.join(ADDIN_DLL).exists()) {
         return;
@@ -235,7 +228,7 @@ fn remove(dir: &Path) -> i32 {
                 break;
             }
             let text = String::from_utf16_lossy(&data[..dlen as usize].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).to_lowercase();
-            if text.contains("dvspell64.dll") || (text.contains("office64.dll") && text.contains("dv-mv")) {
+            if text.contains("dvspell64.dll") || text.contains("dvspell_addin.dll") || text.contains("dhivehispeller.connect") || (text.contains("office64.dll") && text.contains("dv-mv")) {
                 names.push(String::from_utf16_lossy(&name[..nlen as usize]));
             }
             i += 1;

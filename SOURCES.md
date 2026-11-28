@@ -45,6 +45,15 @@ Word 16.0.20625 (Microsoft 365 Click-to-Run, x64), 2026-11-28, trace of one test
   separate set that ClearUdr does not touch; the exclusion list (lxt 3) is not
   loaded as accepted words.
 
+## Word add-in (`crates/dvspell-addin`)
+
+| Item | Source |
+|---|---|
+| COM add-in model: `IDTExtensibility2` (IID `B65AD801-ABAF-11D0-BB8B-00A0C90F2744`; OnConnection, OnDisconnection, OnAddInsUpdate, OnStartupComplete, OnBeginShutdown), registration under `Software\Microsoft\Office\Word\Addins\<ProgId>` with `LoadBehavior` | Microsoft Learn documentation of `Extensibility.IDTExtensibility2` and of Office COM add-in registration |
+| Word application events: `ApplicationEvents4` (IID `00020A01-0000-0000-C000-000000000046`), DISPIDs DocumentChange 3, DocumentOpen 4, DocumentBeforeClose 6, NewDocument 9 | the public Word object model reference and the Word primary interop assembly's published metadata; checked against Word 16.0.20625 (the events arrive) |
+| `IUnknown`, `IDispatch`, `IClassFactory`, `IConnectionPointContainer`, `IConnectionPoint`, `VARIANT`, `DISPPARAMS` layouts | the public Windows SDK documentation |
+| Word object model calls (Document.Saved / ReadOnly / ProtectionType / TrackRevisions / ShowSpellingErrors / StoryRanges, Range.NoProofing / LanguageIDOther / Duplicate / SetRange, Application.UndoRecord / ScreenUpdating) | Microsoft Learn, Word VBA object model reference |
+
 ## Helper exe (`crates/dv-speller`, Tino's bridge protocol)
 
 | Item | Source |

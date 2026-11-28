@@ -1,0 +1,12 @@
+[package]
+name = "dvspell-addin"
+description = "Word COM add-in: re-enables spell-checking on Thaana text marked Do not check spelling"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "dvspell_addin"
+crate-type = ["cdylib"]
+
+[dependencies]

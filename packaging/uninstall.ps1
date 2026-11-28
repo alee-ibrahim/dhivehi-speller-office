@@ -32,7 +32,7 @@ function Remove-ForHive([string]$hive) {
   $wk = "Registry::$hive\Software\Microsoft\Office\Word\Addins\DhivehiSpeller.Connect"
   if (Test-Path $wk) { Remove-Item -Recurse -Force $wk; "removed $wk" }
   $clsid = "Registry::$hive\Software\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}"
-  $cb = (Get-ItemProperty "$clsid\InprocServer32" -ErrorAction SilentlyContinue).CodeBase
+  $cb = (Get-ItemProperty "$clsid\InprocServer32" -ErrorAction SilentlyContinue).'(default)'
   if ($cb -and ($cb -replace '/', '\').ToLower().Contains($tgt)) {
     foreach ($k in "Registry::$hive\Software\Classes\DhivehiSpeller.Connect", $clsid) {
       if (Test-Path $k) { Remove-Item -Recurse -Force $k; "removed $k" }
@@ -52,7 +52,7 @@ Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $loaded 
   }
 }
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\$Guid"
-$mcb = (Get-ItemProperty 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}\InprocServer32' -ErrorAction SilentlyContinue).CodeBase
+$mcb = (Get-ItemProperty 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}\InprocServer32' -ErrorAction SilentlyContinue).'(default)'
 if ($mcb -and ($mcb -replace '/', '\').ToLower().Contains($tgt)) {
   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}', 'HKLM:\SOFTWARE\Classes\DhivehiSpeller.Connect'
   'removed machine COM registration of the Word add-in'

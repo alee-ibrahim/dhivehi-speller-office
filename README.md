@@ -16,7 +16,8 @@ in. No add-in, no cloud service, no runtime to install.
 Word skips text marked *Do not check spelling* and documents saved with *Hide
 spelling errors*, and many Dhivehi documents carry such marks (often on
 headings, or on everything). The installer therefore also adds a small Word
-add-in (`DhivehiSpellerAddin.dll`, .NET Framework 4.8, in the install folder).
+add-in (`dvspell_addin.dll`, a native COM DLL with no runtime dependency, in the
+install folder).
 On every document Word opens or creates it:
 
 - clears *Do not check spelling* on Thaana text only (Latin and other text keep
@@ -26,8 +27,8 @@ On every document Word opens or creates it:
   sees none, so nothing is written unless the user saves;
 - never creates tracked changes, and skips read-only and protected documents.
 
-It takes a few tens of milliseconds on a normal document; the worst case seen,
-114 pages all marked *Do not check spelling*, takes about 3 seconds once, on open.
+It takes a few milliseconds on a normal document; the worst case seen, 114
+pages all marked *Do not check spelling*, takes about 2 seconds once, on open.
 
 ## What it checks
 
@@ -123,7 +124,7 @@ security allow them.
 | `crates/dvspell` | the engine (Thaana distance, rules, suggestions), data embedded |
 | `crates/dvspell-office` | `dvspell64.dll`, the Office speller |
 | `crates/dvspell-register` | `dvspell-register.exe`: per-user registration (speller + add-in); `--remove`, `--status` |
-| `addin/` | `DhivehiSpellerAddin.dll`, the Word add-in (built with the in-box .NET Framework compiler) |
+| `crates/dvspell-addin` | `dvspell_addin.dll`, the Word add-in (IDTExtensibility2 + Word application events, hand-declared COM, no dependencies) |
 | `crates/dv-speller` | `dv-speller.exe`: backend for Tino Didriksen's office speller bridge (below) |
 | `crates/dvspell-tool` | accuracy report on your own text (`eval`), benchmark, direct DLL test |
 
