@@ -1,0 +1,9 @@
+# Toolchain pin. Rust 1.100.1 is the current stable (static.rust-lang.org
+# channel-rust-stable.toml, 2026-11-27). The build targets the GNU ABI
+# (x86_64-pc-windows-gnu): it brings its own linker, so no Visual Studio Build
+# Tools are needed, and the outputs are self-contained (no runtime DLLs).
+[tools]
+rust = "1.100.1"
+
+[env]
+RUSTUP_TOOLCHAIN = "1.100.1-x86_64-pc-windows-gnu"

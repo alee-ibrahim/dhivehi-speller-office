@@ -1,0 +1,139 @@
+# dhivehi-speller-word
+
+Dhivehi (Thaana) spell-checking inside Microsoft Word for Windows: red
+squiggles as you type, right-click suggestions, F7, Ignore All and Add to
+Dictionary, for text tagged **Divehi** (`dv-MV`, LCID 1125).
+
+It is a native Office speller DLL (`dvspell64.dll`) with the dictionary built
+in. No add-in, no cloud service, no runtime to install.
+
+> Unofficial. Not affiliated with, endorsed by or supported by Microsoft.
+> The speller interface was implemented from public sources only; see
+> [SOURCES.md](SOURCES.md).
+
+## What it checks
+
+- A word is accepted when it is a corpus form, a Radheef headword, a
+  headword plus a suffix chain seen in the corpus (with the sukun/fili change
+  and sandhi at the join), two common words written together, a word with
+  މި / އެ / ނު in front or a clitic (ތޯ, އޭ, މެ …) after it, or any of these
+  with dotted letters written plain.
+- Rare corpus forms that are one slip from a much more common form are
+  treated as typos.
+- Suggestions (up to 3) are ranked by an edit distance tuned to the Divehi
+  Phonetic keyboard: a Shift slip (ސ/ށ, ހ/ޙ, ަ/ާ …) costs less than a wrong
+  vowel sign, which costs less than a neighbouring key or any other letter.
+- Numbers, Latin words, Arabic quotations and abbreviations are not flagged.
+  Arabic comma/question mark, quotes and brackets around a word are ignored,
+  and ZWNJ/ZWJ break words. Names after a title (ރައީސް, މެންބަރު …) are
+  flagged only for an obvious slip.
+
+On clean official text it flags about 5 words per 1,000. On planted typos it
+catches 96% and offers the right word in the top 3 for 93%. A check takes
+about 30 µs per call, and a 114-page document is checked in about one second.
+
+## Install
+
+Requires Windows and **64-bit** Microsoft Word (Microsoft 365 or Office
+2016+). 32-bit Office is not supported yet.
+
+Download or build `dist\DhivehiSpeller`, then either:
+
+- **Just for you, no admin:**
+  `powershell -ExecutionPolicy Bypass -File install-user.ps1`
+  This copies the files to `%LOCALAPPDATA%\Programs\DhivehiSpeller` and
+  registers the speller for your user.
+- **For every user on the PC, as administrator:**
+  `powershell -ExecutionPolicy Bypass -File install.ps1`
+  This installs to `%ProgramFiles%\Dhivehi Speller` and registers each user
+  at their next logon (Active Setup).
+
+Restart Word. Select Thaana text and set its language to Divehi (Review →
+Language). The Divehi keyboard usually does this for you.
+
+Extra words that are never flagged:
+
+- `dv-MV.lex` in the install folder, for a shared list;
+- `%APPDATA%\DhivehiSpeller\user.txt`, per user.
+
+Both take one word per line. Word's own Add to Dictionary also works.
+
+## Uninstall
+
+Close Word, then:
+
+- per-user install:
+  `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\DhivehiSpeller\uninstall-user.ps1"`
+- machine install, as administrator:
+  `powershell -ExecutionPolicy Bypass -File "%ProgramFiles%\Dhivehi Speller\uninstall.ps1"`
+
+Both remove the registry keys, Word's "disabled item" entries for the speller,
+and the files.
+
+## How it plugs into Word
+
+Word loads a third-party speller for a language when
+`HKCU\Software\Microsoft\Shared Tools\Proofing Tools\1.0\Override\dv-MV`
+names a DLL (`DLL64`) and a lexicon (`LEX64`). Click-to-Run Word ignores the
+HKLM copy of this key, so registration is per user; `dvspell-register.exe`
+writes it.
+
+The DLL implements the Office speller API (CSAPI v3):
+
+- it never lets a panic cross into Word;
+- it validates every pointer and length;
+- it is thread-safe;
+- it builds the dictionary on a background thread when Word starts (about 0.5 s).
+
+## Build
+
+```powershell
+mise install                                  # Rust (see mise.toml); GNU target, no Visual Studio needed
+mise exec -- cargo test --release
+powershell -File packaging\build.ps1          # -> dist\DhivehiSpeller
+```
+
+The outputs import only Windows system DLLs. Sign them with your code-signing
+certificate before deploying widely, so that AppLocker, WDAC or endpoint
+security allow them.
+
+| Crate | Output |
+|---|---|
+| `crates/dvspell` | the engine (Thaana distance, rules, suggestions), data embedded |
+| `crates/dvspell-office` | `dvspell64.dll`, the Office speller |
+| `crates/dvspell-register` | `dvspell-register.exe`: per-user registration; `--remove`, `--status` |
+| `crates/dv-speller` | `dv-speller.exe`: backend for Tino Didriksen's office speller bridge (below) |
+| `crates/dvspell-tool` | accuracy report on your own text (`eval`), benchmark, direct DLL test |
+
+`dvspell-tool eval a.txt b.txt` plants one seeded typo per paragraph and
+reports false positives, recall and suggestion accuracy. Its input is UTF-8
+text, one paragraph per line. Set `DVSPELL_EVAL_FILES` (paths separated by
+`;`) to make `cargo test` enforce the accuracy floors on that text.
+
+`test/remote/` tests a real Word installation on a separate test PC over
+PowerShell remoting: it installs, drives a hidden Word through COM, measures
+latency, feeds it hostile input, uninstalls and verifies the undo.
+
+## Alternative: Tino Didriksen's bridge
+
+`dv-speller.exe` speaks the line protocol of the hfst-ospell office backend,
+so it also works behind Tino Didriksen's office speller bridge
+(`office32.dll`/`office64.dll`, from
+[TinoDidriksen/spellers](https://github.com/TinoDidriksen/spellers)).
+
+Those DLLs are **not** part of this project, and they are not licensed for
+redistribution here. If you want that route, get permission or binaries from
+Tino Didriksen. `packaging/fetch-tino-bridge.ps1` downloads them for your own
+testing only, and `build.ps1 -WithBridge` lays out that variant.
+
+## Data
+
+The speller bundles two word lists derived from
+[dhivehi-rules](https://github.com/alee-ibrahim/dhivehi-rules) (MIT):
+Radheef headwords and corpus word-form counts, plus suffix chains mined from
+them. No running text or documents are included; see
+[data/NOTICE.md](data/NOTICE.md).
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).

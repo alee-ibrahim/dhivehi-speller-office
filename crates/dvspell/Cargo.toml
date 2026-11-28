@@ -1,0 +1,11 @@
+[package]
+name = "dvspell"
+description = "Dhivehi (Thaana) spell-checking engine: Radheef lemmas, corpus suffix chains, keyboard-aware suggestions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flate2.workspace = true
+serde_json.workspace = true
+rustc-hash.workspace = true

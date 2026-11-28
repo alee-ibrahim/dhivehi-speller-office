@@ -1,0 +1,404 @@
+//! The Dhivehi speller: deterministic, local, no model.
+//!
+//! A word is correct when it is a corpus form (not a "suspect": a rare form one
+//! cheap edit from a far more common one), a Radheef headword, a headword plus
+//! a corpus-mined suffix chain (with the sukun/fili change and sandhi at the
+//! join), two common words written together, a word with the prefixes
+//! މި/އެ/ނު or a clitic (ތޯ, އޭ, މެ …), or any of these with dotted letters
+//! folded to plain. A derived form never seen in the corpus that is one cheap
+//! slip from a very common form is that form mistyped. Suggestions come from an
+//! index keyed by consonant skeleton, ranked by a Thaana keyboard-aware edit
+//! distance, then frequency. Ported from the author's TypeScript speller, with
+//! identical decisions and suggestion order.
+
+use crate::thaana::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::Mutex;
+
+type Word = Box<[Ch]>;
+
+pub mod params {
+    pub const MIN_COUNT: u32 = 5;
+    pub const SUGGEST_MIN_COUNT: u32 = 20;
+    pub const COMPOUND_MIN_COUNT: u32 = 100;
+    pub const NEAR_COMMON_MIN_COUNT: u32 = 2000;
+    pub const NEAR_COMMON_MAX_DIST: f64 = 0.6;
+    pub const CORPUS_STEM_MIN_COUNT: u32 = 300;
+}
+use params::*;
+
+/// Correct words the rules miss, confirmed by review (dv.ts DV_ALLOW).
+pub const DV_ALLOW: &[&str] = &["ފިރްޢައުނާއި", "ނުނިންމެންޏާ", "ހުށަހަޅާފިނަމަ", "އިސްތިލާޙުތައް", "އޮޑިޓަޑް"];
+const PREFIXES: &[&str] = &["މި", "އެ", "ނު"];
+const CLITICS: &[&str] = &["ތޯއޭ", "ތޯ", "ތަ", "ދޯ", "އޭ", "ނޭ", "ހޭ", "ޔޭ", "މެ", "ތީވެ", "ތީ", "ކަން", "ކަމަށް", "ކަމަށާއި", "ވެސް", "ހެއްޔެވެ", "ހެއްޔޭ", "ހެން", "ފަދަ"];
+
+/// Raw build data (dv-speller.json.gz).
+pub struct DvData {
+    pub heads: Vec<String>,
+    pub tails: Vec<String>,
+    pub suspects: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scored {
+    pub word: Vec<Ch>,
+    pub distance: f64,
+}
+
+pub struct DvSpeller {
+    freq: FxHashMap<Word, u32>,
+    heads: FxHashSet<Word>,
+    plain_seen: FxHashSet<Word>,
+    head_set: FxHashSet<Word>,
+    stems: FxHashSet<Word>,
+    tails: FxHashSet<Word>,
+    max_tail: usize,
+    /// Suggestion candidates, by id.
+    cands: Vec<Word>,
+    cand_freq: Vec<u32>,
+    index: FxHashMap<Word, Vec<u32>>,
+    allow: FxHashSet<Word>,
+    prefixes: Vec<Vec<Ch>>,
+    clitics: Vec<Vec<Ch>>,
+    cache: Mutex<FxHashMap<Word, bool>>,
+}
+
+fn last(w: &[Ch]) -> Ch {
+    *w.last().unwrap_or(&0)
+}
+fn ends_with(w: &[Ch], s: &[Ch]) -> bool {
+    w.len() >= s.len() && &w[w.len() - s.len()..] == s
+}
+/// `w.slice(-3)` in JavaScript.
+fn tail3(w: &[Ch]) -> &[Ch] {
+    &w[w.len().saturating_sub(3)..]
+}
+
+impl DvSpeller {
+    pub fn new(vocab_tsv: &str, data: &DvData) -> DvSpeller {
+        let suspects: FxHashSet<Word> = data.suspects.iter().map(|s| u(s).into()).collect();
+        // freq in TSV order (JS Map insertion order).
+        let mut freq: FxHashMap<Word, u32> = FxHashMap::default();
+        let mut order: Vec<Word> = Vec::new();
+        for line in vocab_tsv.split('\n') {
+            let Some(tab) = line.find('\t') else { continue };
+            if tab < 1 {
+                continue;
+            }
+            let c: u32 = line[tab + 1..].trim().parse::<f64>().map(|x| x as u32).unwrap_or(0);
+            if c < MIN_COUNT {
+                continue;
+            }
+            let w: Word = u(&line[..tab]).into();
+            if suspects.contains(&w) {
+                continue;
+            }
+            if freq.insert(w.clone(), c).is_none() {
+                order.push(w);
+            }
+        }
+        // heads: data order, then folded spellings.
+        let mut heads: FxHashSet<Word> = FxHashSet::default();
+        let mut head_order: Vec<Word> = Vec::new();
+        for h in &data.heads {
+            let w: Word = u(h).into();
+            if heads.insert(w.clone()) {
+                head_order.push(w);
+            }
+        }
+        for h in &data.heads {
+            let w: Word = fold_dotted(&u(h)).into();
+            if heads.insert(w.clone()) {
+                head_order.push(w);
+            }
+        }
+        let mut plain_seen = FxHashSet::default();
+        for w in &order {
+            if has_dotted(w) {
+                plain_seen.insert(fold_dotted(w).into_boxed_slice());
+            }
+        }
+        // makeMorph
+        let head_set = heads.clone();
+        let mut stems: FxHashSet<Word> = FxHashSet::default();
+        let nn = u("ން");
+        let ss = u("ސް");
+        let sh = u("ށް");
+        let mut add_stem = |w: &[Ch]| {
+            stems.insert(w[..w.len() - 1].into());
+            if ends_with(w, &nn) {
+                let mut s = w[..w.len() - 2].to_vec();
+                s.push(0x0789);
+                stems.insert(s.into());
+            }
+            if ends_with(w, &ss) || ends_with(w, &sh) {
+                let mut s = w[..w.len() - 2].to_vec();
+                s.push(0x0780);
+                stems.insert(s.into());
+            }
+        };
+        for h in &head_set {
+            if skeleton_len(h) >= 2 && is_mark(last(h)) {
+                add_stem(h);
+            }
+        }
+        for w in &order {
+            let c = freq[w];
+            let l = last(w);
+            if c >= CORPUS_STEM_MIN_COUNT && (l == 0x07AA || l == SUKUN) && skeleton_len(w) >= 2 {
+                add_stem(w);
+            }
+        }
+        let tails: FxHashSet<Word> = data.tails.iter().map(|t| u(t).into()).collect();
+        let max_tail = tails.iter().map(|t| t.len()).max().unwrap_or(0);
+        // Suggestion index: common forms, then lemmas not in freq; most common first (stable).
+        let mut cands: Vec<Word> = Vec::new();
+        let mut cand_freq: Vec<u32> = Vec::new();
+        let mut index: FxHashMap<Word, Vec<u32>> = FxHashMap::default();
+        let mut add = |w: &Word, f: u32| {
+            let id = cands.len() as u32;
+            cands.push(w.clone());
+            cand_freq.push(f);
+            index.entry(skeleton(w).into()).or_default().push(id);
+        };
+        for w in &order {
+            let c = freq[w];
+            if c >= SUGGEST_MIN_COUNT {
+                add(w, c);
+            }
+        }
+        for h in &head_order {
+            if !freq.contains_key(h) && skeleton_len(h) >= 2 {
+                add(h, 0);
+            }
+        }
+        for l in index.values_mut() {
+            l.sort_by(|&a, &b| cand_freq[b as usize].cmp(&cand_freq[a as usize]));
+        }
+        let mut allow = FxHashSet::default();
+        for a in DV_ALLOW {
+            allow.insert(u(a).into_boxed_slice());
+            allow.insert(fold_dotted(&u(a)).into_boxed_slice());
+        }
+        DvSpeller {
+            freq,
+            heads,
+            plain_seen,
+            head_set,
+            stems,
+            tails,
+            max_tail,
+            cands,
+            cand_freq,
+            index,
+            allow,
+            prefixes: PREFIXES.iter().map(|p| u(p)).collect(),
+            clitics: CLITICS.iter().map(|p| u(p)).collect(),
+            cache: Mutex::new(FxHashMap::default()),
+        }
+    }
+
+    /// Corpus count (0 when unseen or a suspect).
+    pub fn count(&self, w: &[Ch]) -> u32 {
+        self.freq.get(w).copied().unwrap_or(0)
+    }
+    fn attested(&self, w: &[Ch], min: u32) -> bool {
+        self.count(w) >= min
+    }
+    fn seen(&self, w: &[Ch]) -> bool {
+        self.freq.contains_key(w) || self.plain_seen.contains(w)
+    }
+    fn base(&self, w: &[Ch]) -> bool {
+        self.seen(w) || self.heads.contains(w) || self.morph(w)
+    }
+    fn morph(&self, w: &[Ch]) -> bool {
+        let start = 2.max(w.len().saturating_sub(self.max_tail));
+        for i in start..w.len() {
+            let t = &w[i..];
+            if !self.tails.contains(t) {
+                continue;
+            }
+            let p = &w[..i];
+            let ok = if is_cons(t[0]) {
+                self.head_set.contains(p) && is_mark(last(p)) && skeleton_len(p) >= 2
+            } else {
+                self.stems.contains(p)
+            };
+            if ok {
+                return true;
+            }
+        }
+        false
+    }
+    fn compound(&self, w: &[Ch], depth: u8) -> bool {
+        if w.len() < 3 {
+            return false;
+        }
+        for i in 2..w.len() - 1 {
+            if !is_mark(w[i - 1]) || !is_cons(w[i]) {
+                continue;
+            }
+            let (a, b) = (&w[..i], &w[i..]);
+            if skeleton_len(a) < 2 || skeleton_len(b) < 2 {
+                continue;
+            }
+            let ok = if self.attested(a, COMPOUND_MIN_COUNT) {
+                self.attested(b, COMPOUND_MIN_COUNT) || self.morph(b) || (depth == 0 && self.compound(b, 1))
+            } else {
+                self.attested(b, 20_000) && self.base(a)
+            };
+            if ok {
+                return true;
+            }
+        }
+        false
+    }
+    fn prefixed(&self, w: &[Ch]) -> bool {
+        for p in &self.prefixes {
+            if w.starts_with(p) && w.get(p.len()).is_some_and(|&c| is_cons(c)) && skeleton_len(w) >= 3 {
+                let rest = &w[p.len()..];
+                if self.base(rest) || self.compound(rest, 1) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    fn clitic(&self, w: &[Ch]) -> bool {
+        for c in &self.clitics {
+            if !ends_with(w, c) || w.len() <= c.len() {
+                continue;
+            }
+            let b = &w[..w.len() - c.len()];
+            if skeleton_len(b) >= 2
+                && is_mark(last(b))
+                && (self.attested(b, 20) || self.heads.contains(b) || self.morph(b) || self.compound(b, 1) || self.prefixed(b))
+            {
+                return true;
+            }
+        }
+        false
+    }
+    fn loan_join(&self, w: &[Ch]) -> bool {
+        if w.len() < 2 {
+            return false;
+        }
+        for i in 1..w.len() - 1 {
+            if (w[i] != 0x0783 && w[i] != 0x078E) || !is_cons(w[i + 1]) {
+                continue;
+            }
+            let (a, b) = (&w[..=i], &w[i + 1..]);
+            if skeleton_len(a) < 2 {
+                continue;
+            }
+            let mut au = a.to_vec();
+            au.push(0x07AA);
+            let mut asuk = a.to_vec();
+            asuk.push(SUKUN);
+            if !(self.attested(&au, 20) || self.attested(&asuk, 20) || self.attested(a, 20)) {
+                continue;
+            }
+            if self.tails.contains(b) || self.attested(b, COMPOUND_MIN_COUNT) || self.clitics.iter().any(|c| c.as_slice() == b) {
+                return true;
+            }
+        }
+        false
+    }
+    fn wraps_seen(&self, w: &[Ch]) -> bool {
+        self.prefixes.iter().any(|p| w.starts_with(p) && w.get(p.len()).is_some_and(|&c| is_cons(c)) && skeleton_len(w) >= 3 && self.seen(&w[p.len()..]))
+            || self
+                .clitics
+                .iter()
+                .any(|c| ends_with(w, c) && w.len() > c.len() && is_mark(w[w.len() - c.len() - 1]) && self.attested(&w[..w.len() - c.len()], 20))
+    }
+    fn derived(&self, w: &[Ch]) -> bool {
+        self.morph(w) || self.prefixed(w) || self.clitic(w) || self.compound(w, 0) || self.loan_join(w)
+    }
+    fn near_common(&self, w: &[Ch]) -> bool {
+        let mut hit = false;
+        skeleton_edits(&skeleton(w), |k| {
+            if let Some(l) = self.index.get(k) {
+                for &id in l {
+                    let cand = &self.cands[id as usize];
+                    if &**cand == w || self.cand_freq[id as usize] < NEAR_COMMON_MIN_COUNT || tail3(cand) != tail3(w) {
+                        continue;
+                    }
+                    if thaana_distance(w, cand, NEAR_COMMON_MAX_DIST) <= NEAR_COMMON_MAX_DIST {
+                        hit = true;
+                        return true;
+                    }
+                }
+            }
+            false
+        });
+        hit
+    }
+    fn plain_known(&self, w: &[Ch]) -> bool {
+        self.allow.contains(w) || self.seen(w) || self.heads.contains(w) || self.wraps_seen(w) || (self.derived(w) && !self.near_common(w))
+    }
+
+    /// True when the word is spelt correctly (or we cannot tell). Cached.
+    pub fn known(&self, w: &[Ch]) -> bool {
+        if let Ok(c) = self.cache.lock() {
+            if let Some(&v) = c.get(w) {
+                return v;
+            }
+        }
+        let mut v = self.plain_known(w);
+        if !v {
+            let f = fold_dotted(w);
+            v = f != w && self.plain_known(&f);
+        }
+        if let Ok(mut c) = self.cache.lock() {
+            if c.len() > 200_000 {
+                c.clear();
+            }
+            c.insert(w.into(), v);
+        }
+        v
+    }
+
+    /// Up to `n` corrections, best first, each with its Thaana distance.
+    pub fn suggest_scored(&self, w: &[Ch], n: usize) -> Vec<Scored> {
+        let k = skeleton_len(w);
+        let max = if k <= 2 {
+            0.7
+        } else if k <= 3 {
+            1.0
+        } else if k <= 5 {
+            1.6
+        } else {
+            2.0
+        };
+        let mut scored: Vec<(u32, f64, f64)> = Vec::new(); // (id, score, d) in insertion order
+        let mut tried: FxHashSet<u32> = FxHashSet::default();
+        let f = fold_dotted(w);
+        let probes: Vec<&[Ch]> = if f == w { vec![w] } else { vec![w, &f] };
+        for probe in probes {
+            skeleton_edits(&skeleton(probe), |key| {
+                if let Some(l) = self.index.get(key) {
+                    for &id in l {
+                        let cand = &self.cands[id as usize];
+                        if &**cand == w || !tried.insert(id) {
+                            continue;
+                        }
+                        let d = thaana_distance(w, cand, max);
+                        if d > max {
+                            continue;
+                        }
+                        let fr = self.freq.get(&**cand).copied().unwrap_or(1) as f64;
+                        let score = d - 0.15 * crate::jsmath::log10(1.0 + fr);
+                        scored.push((id, score, d));
+                    }
+                }
+                false
+            });
+        }
+        // Stable sort by score, like Array.prototype.sort with (a, b) => a - b.
+        scored.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        scored.into_iter().take(n).map(|(id, _, d)| Scored { word: self.cands[id as usize].to_vec(), distance: d }).collect()
+    }
+    pub fn suggest(&self, w: &[Ch], n: usize) -> Vec<Vec<Ch>> {
+        self.suggest_scored(w, n).into_iter().map(|s| s.word).collect()
+    }
+}

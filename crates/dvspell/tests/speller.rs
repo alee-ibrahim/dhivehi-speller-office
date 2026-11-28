@@ -1,0 +1,94 @@
+//! The speller's rule tests (ported with the engine from its TypeScript
+//! original), plus the behaviour Word needs from the bridge protocol.
+use dvspell::dv::{DV_ALLOW, DvData, DvSpeller};
+use dvspell::eval::{USER_CASES, load_fixture, run_eval};
+use dvspell::issues::spell_issues;
+use dvspell::thaana::u;
+
+fn s(v: &[u16]) -> String {
+    String::from_utf16_lossy(v)
+}
+fn none(_: &[u16]) -> bool {
+    false
+}
+
+fn tiny() -> DvSpeller {
+    let tsv = ["ބޭނުން\t50000", "ބޭނުންވަނީ\t30000", "ވަނީ\t90000", "ގާނޫނު\t9000", "ގާނޫނަށް\t3000", "މިކަން\t60000", "ކުރުމަށް\t9000", "ސެކްޝަނަށް\t500", "ގޮތް\t9000", "ސިޔާސަތު\t900", "ތަކުގެ\t5"]
+        .join("\n");
+    let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect();
+    DvSpeller::new(&tsv, &DvData { heads: v(&["ބަނުން", "ގާނޫނު", "ސިޔާސަތު"]), tails: v(&["ުގެ", "ަށް", "ތަކުގެ", "ވަނީ"]), suspects: vec![] })
+}
+
+#[test]
+fn rules_on_a_tiny_dictionary() {
+    let dv = tiny();
+    let k = |w: &str| dv.known(&u(w));
+    assert!(k("ގާނޫނަށް"), "a corpus form is known");
+    assert!(k("ގާނޫނުގެ"), "lemma minus last sign + sign-initial tail");
+    assert!(k("ސިޔާސަތުތަކުގެ"), "lemma + letter-initial tail");
+    assert!(!k("ބަނުންވަނީ"), "derived form one slip from a very common one");
+    assert_eq!(s(&dv.suggest(&u("ބަނުންވަނީ"), 3)[0]), "ބޭނުންވަނީ");
+    assert!(k("ބޭނުންކުރުމަށް"), "compound of common words");
+    assert!(k("މިސެކްޝަނަށް"), "މި on a seen word");
+    assert!(k("ބޭނުންވަނީތޯ"), "question clitic");
+    assert!(!k("ގާނޫނަޝް") && k("ޤާނޫނަށް"), "dotted spelling of a plain word");
+    assert!(!k("މިކސން") && s(&dv.suggest(&u("މިކސން"), 3)[0]) == "މިކަން");
+    let issues = spell_issues(&u("ގާނޫނަށް 2024ވަނަ މިކސން ރ. ABC ބޭނުން"), &dv, &none);
+    assert_eq!(issues.len(), 1);
+    assert_eq!(s(&issues[0].word), "މިކސން");
+    assert_eq!(issues[0].start, u("ގާނޫނަށް 2024ވަނަ ").len());
+    assert_eq!(spell_issues(&u("މިކަން، މިކސން، ބޭނުން"), &dv, &none).len(), 1, "Arabic comma does not hide a word");
+    let ign = |w: &[u16]| s(w) == "މިކސން";
+    assert_eq!(spell_issues(&u("މިކަން މިކސން"), &dv, &ign).len(), 0, "ignore list");
+    assert_eq!(spell_issues(&u("ރައީސް ޒަރީރް ވަނީ"), &dv, &none).len(), 0, "names after a title");
+}
+
+#[test]
+fn shipped_user_cases_and_floors() {
+    let dv = dvspell::shipped();
+    for (typo, meant) in USER_CASES {
+        let sg = dv.suggest(&u(typo), 3);
+        assert!(!dv.known(&u(typo)) && s(&sg[0]) == meant, "{typo}: {:?}", sg.iter().map(|x| s(x)).collect::<Vec<_>>());
+    }
+    assert!(DV_ALLOW.iter().all(|w| dv.known(&u(w))));
+    assert!(spell_issues(&u("ރެފަރަންސް ނަންބަރު އަދި ޕެންސަން ފަންޑު"), dv, &none).is_empty(), "loanword variants");
+    // Accuracy floors on clean text: set DVSPELL_EVAL_FILES to one or more
+    // UTF-8 files (one paragraph per line, separated by ';'). Skipped otherwise.
+    let Ok(files) = std::env::var("DVSPELL_EVAL_FILES") else {
+        eprintln!("DVSPELL_EVAL_FILES not set: accuracy floors skipped");
+        return;
+    };
+    let names: Vec<String> = files.split(';').map(String::from).collect();
+    let sources: Vec<(&str, Vec<Vec<u16>>)> = names.iter().map(|f| (f.as_str(), load_fixture(&std::fs::read_to_string(f).unwrap()))).collect();
+    let r = run_eval(&sources, dv, 20261127);
+    let recall = r.caught as f64 / r.planted as f64;
+    let top3 = r.top3 as f64 / r.planted as f64;
+    let per1k = 1000.0 * r.clean_flags.len() as f64 / r.words as f64;
+    assert!(recall >= 0.95 && top3 >= 0.90 && per1k <= 7.0, "recall {recall:.3} top3 {top3:.3} flags/1k {per1k:.2}");
+}
+
+#[test]
+fn word_protocol() {
+    let e = dvspell::Engine::new();
+    let a = |l: &str| e.answer(l).unwrap();
+    assert_eq!(a("0 ދިވެހި"), "*");
+    assert_eq!(a("0 ދިވެހިބަސް،"), "*", "Arabic comma stripped");
+    assert_eq!(a("0 ރާއްޖެ؟"), "*", "Arabic question mark stripped");
+    assert_eq!(a("0 \"ރާއްޖެ\""), "*");
+    assert_eq!(a("0 (މަޖްލިސް)؛"), "*");
+    assert_eq!(a("0 2026"), "*", "numbers accepted");
+    assert_eq!(a("0 abc-ބަސް"), "*", "mixed Latin-Thaana token accepted");
+    assert_eq!(a("0 housekeeping"), "*", "Latin accepted");
+    assert_eq!(a("0 ދިވެ\u{200C}ހި"), "*", "ZWNJ is a break; one-letter piece skipped");
+    assert_eq!(a("0 ދިވެހި ރާއްޖެ؟ މަޖްލިސް."), "*", "multi-word span");
+    assert_eq!(a("0 ދިވެހި މިކސން"), "#", "multi-word span with a typo");
+    assert_eq!(a("0 މިކސން"), "#");
+    assert_eq!(a("3 މިކސން").split('\t').nth(1), Some("މިކަން"));
+    assert_eq!(a("30 މިކސން؟").split('\t').nth(1), Some("މިކަން؟"), "punctuation kept on the suggestion");
+    assert!(a("3 ބަނުންވަނީ").split('\t').count() <= 4, "at most 3 suggestions");
+    assert_eq!(a("bogus"), "!");
+    assert!(a("$$d 1").starts_with("@@"));
+    assert!(e.answer("   ").is_none());
+    e.add_user_word(&u("މިކސން"));
+    assert_eq!(a("0 މިކސން"), "*", "user word");
+}
