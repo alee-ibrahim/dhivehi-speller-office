@@ -6,6 +6,8 @@
                 English line also marked so (the add-in must leave it alone)
   hidden.docx   the same text, checkable, with "Hide spelling errors" set
   tracked.docx  like noproof.docx, with Track Changes on
+  thikijehi.docx  dotted-letter (thikijehi) spellings, checkable: slips to be flagged
+                and correct spellings to be accepted
   long.docx     (optional) every line of long.txt as Thaana marked "Do not check spelling"
 """
 import sys
@@ -58,6 +60,11 @@ def main() -> None:
     write(out / "noproof.docx", noproof)
     write(out / "hidden.docx", [para(l, True, False) for l in lines] + [para(english, False, False)], "<w:hideSpellingErrors/>")
     write(out / "tracked.docx", noproof, "<w:trackRevisions/>")
+    thikijehi = [
+        "ފާހަގަ ކުރަންވީ: ޤާނުނު، ހައްޤު، ޙައްގު، އިސްލާޙު، ޤާނޫނ",
+        "ރަނގަޅު: ޤާނޫނު، ގާނޫނު، ޙައްޤު، ހައްގު، މަޖްލިސް، މަޢުލޫމާތު، ޝަޢުޤުވެރިކަން",
+    ]
+    write(out / "thikijehi.docx", [para(l, True, False) for l in thikijehi])
     if len(sys.argv) > 3:
         long_lines = [l.strip() for l in Path(sys.argv[3]).read_text(encoding="utf-8").splitlines() if l.strip()]
         write(out / "long.docx", [para(l, True, True) for l in long_lines])
