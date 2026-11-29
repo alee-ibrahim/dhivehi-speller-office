@@ -418,8 +418,75 @@ fn fix_range(r: &Com, all_marked: bool) -> usize {
     n
 }
 
-/// One story (main text, a header, a text box …).
+/// Arabic letters (a quotation), not the Arabic comma, semicolon and question mark Dhivehi uses.
+fn is_arabic_letter(c: u16) -> bool {
+    (0x0621..=0x064A).contains(&c) || (0x066E..=0x06D3).contains(&c) || (0xFB50..=0xFDFB).contains(&c) || (0xFE70..=0xFEFC).contains(&c)
+}
+
+/// One story (main text, a header, a text box …): "Do not check spelling"
+/// first, then Thaana tagged with another complex-script language.
 fn fix_story(story: &Com) -> usize {
+    fix_story_noproof(story) + fix_story_language(story)
+}
+
+/// Thaana tagged with another complex-script language (Arabic, English …) is
+/// never sent to the Divehi speller: tag it Divehi. The complex-script
+/// language only matters for Thaana and Arabic script, so the whole story is
+/// re-tagged in one step unless it quotes Arabic, which keeps its own tag.
+fn fix_story_language(story: &Com) -> usize {
+    if get_i32(story, "LanguageIDOther") == Some(DIVEHI) {
+        return 0;
+    }
+    let text = get_text(story, "Text");
+    if !text.iter().any(|&c| is_thaana(c)) {
+        return 0;
+    }
+    if !text.iter().any(|&c| is_arabic_letter(c)) {
+        return usize::from(put(story, "LanguageIDOther", Var::i4(DIVEHI)));
+    }
+    let mut n = 0;
+    let Some(paras) = get_disp(story, "Paragraphs") else { return 0 };
+    let mut p = get_disp(&paras, "First");
+    let mut steps = 0;
+    while let Some(para) = p {
+        steps += 1;
+        if steps > 200_000 {
+            break;
+        }
+        if let Some(pr) = get_disp(&para, "Range") {
+            n += retag_paragraph(&pr);
+        }
+        p = call(&para, "Next", Vec::new()).and_then(|v| v.as_disp());
+    }
+    n
+}
+
+/// Tag one paragraph's Thaana Divehi (whole paragraph unless it quotes Arabic).
+fn retag_paragraph(pr: &Com) -> usize {
+    if get_i32(pr, "LanguageIDOther") == Some(DIVEHI) {
+        return 0;
+    }
+    let t = get_text(pr, "Text");
+    if !t.iter().any(|&c| is_thaana(c)) || t.iter().any(|&c| is_arabic_letter(c)) {
+        return 0;
+    }
+    usize::from(put(pr, "LanguageIDOther", Var::i4(DIVEHI)))
+}
+
+/// The paragraph being typed in: new text inherits "Do not check spelling" or
+/// a non-Divehi language from its surroundings, so make it checkable too.
+fn fix_paragraph(pr: &Com) -> usize {
+    let t = get_text(pr, "Text");
+    if !t.iter().any(|&c| is_thaana(c)) {
+        return 0;
+    }
+    let np = get_i32(pr, "NoProofing").unwrap_or(0);
+    let mut n = if np != 0 { fix_range(pr, np == WD_TRUE) } else { 0 };
+    n += retag_paragraph(pr);
+    n
+}
+
+fn fix_story_noproof(story: &Com) -> usize {
     let np = get_i32(story, "NoProofing").unwrap_or(0);
     if np == 0 {
         return 0;
@@ -478,9 +545,89 @@ thread_local! {
     static APP: RefCell<Option<Com>> = const { RefCell::new(None) };
     static DONE: RefCell<HashSet<Vec<u16>>> = RefCell::new(HashSet::new());
     static BUSY: Cell<bool> = const { Cell::new(false) };
+    /// The selection moved (typing or clicking) since the last paragraph check.
+    static PENDING: Cell<bool> = const { Cell::new(false) };
+    static LAST_MOVE: Cell<Option<Instant>> = const { Cell::new(None) };
+    static TIMER: Cell<usize> = const { Cell::new(0) };
 }
 fn app() -> Option<Com> {
     APP.with(|a| a.borrow().clone())
+}
+
+// ---------------------------------------------------------------- typing
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn SetTimer(hwnd: *mut c_void, id: usize, ms: u32, proc_: Option<unsafe extern "system" fn(*mut c_void, u32, usize, u32)>) -> usize;
+    fn KillTimer(hwnd: *mut c_void, id: usize) -> i32;
+}
+/// How often the timer looks, and how long typing must pause before a check.
+const TICK_MS: u32 = 500;
+const QUIET_MS: u128 = 700;
+
+/// Runs on Word's UI thread (timer messages go through Word's message loop).
+unsafe extern "system" fn on_tick(_: *mut c_void, _: u32, _: usize, _: u32) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if !PENDING.with(Cell::get) || BUSY.with(Cell::get) {
+            return;
+        }
+        if LAST_MOVE.with(Cell::get).is_some_and(|t| t.elapsed().as_millis() < QUIET_MS) {
+            return; // still typing: wait for a pause
+        }
+        PENDING.with(|p| p.set(false));
+        BUSY.with(|b| b.set(true));
+        let _ = catch_unwind(AssertUnwindSafe(fix_current_paragraph));
+        BUSY.with(|b| b.set(false));
+    }));
+}
+
+/// New text inherits its formatting from the text around it, so it can be
+/// "Do not check spelling" or tagged Arabic/English even when the document
+/// was fixed on open. After each pause in typing, make the paragraph under
+/// the cursor checkable (a few property reads when nothing needs doing).
+fn fix_current_paragraph() {
+    let Some(app) = app() else { return };
+    if get_disp(&app, "Documents").and_then(|d| get_i32(&d, "Count")).unwrap_or(0) == 0 {
+        return;
+    }
+    let Some(doc) = get_disp(&app, "ActiveDocument") else { return }; // fails in Protected View
+    if get_bool(&doc, "ReadOnly").unwrap_or(true) || get_i32(&doc, "ProtectionType").unwrap_or(0) != WD_NO_PROTECTION {
+        return;
+    }
+    let Some(pr) = get_disp(&app, "Selection")
+        .and_then(|s| get_disp(&s, "Paragraphs"))
+        .and_then(|p| get_args(&p, "Item", vec![Var::i4(1)]))
+        .and_then(|v| v.as_disp())
+        .and_then(|p| get_disp(&p, "Range"))
+    else {
+        return;
+    };
+    if get_i32(&pr, "NoProofing") == Some(0) && get_i32(&pr, "LanguageIDOther") == Some(DIVEHI) {
+        return;
+    }
+    let t0 = Instant::now();
+    let saved = get_bool(&doc, "Saved").unwrap_or(false);
+    let track = get_bool(&doc, "TrackRevisions").unwrap_or(false);
+    if track {
+        put(&doc, "TrackRevisions", Var::boolean(false));
+    }
+    let undo = get_disp(&app, "UndoRecord");
+    if let Some(u) = &undo {
+        call(u, "StartCustomRecord", vec![Var::string("Dhivehi proofing")]);
+    }
+    let n = fix_paragraph(&pr);
+    if let Some(u) = &undo {
+        call(u, "EndCustomRecord", Vec::new());
+    }
+    if track {
+        put(&doc, "TrackRevisions", Var::boolean(true));
+    }
+    if saved && n > 0 {
+        put(&doc, "Saved", Var::boolean(true));
+    }
+    if n > 0 {
+        log(|| format!("typing: {n} range(s) fixed in the current paragraph, {} ms", t0.elapsed().as_millis()));
+    }
 }
 
 /// Make one document's Thaana text checkable. Never fails.
@@ -581,6 +728,7 @@ const EV_DOCUMENT_CHANGE: i32 = 3;
 const EV_DOCUMENT_OPEN: i32 = 4;
 const EV_DOCUMENT_BEFORE_CLOSE: i32 = 6;
 const EV_NEW_DOCUMENT: i32 = 9;
+const EV_WINDOW_SELECTION_CHANGE: i32 = 12;
 
 unsafe fn on_event(id: i32, params: *mut DISPPARAMS) {
     match id {
@@ -598,6 +746,11 @@ unsafe fn on_event(id: i32, params: *mut DISPPARAMS) {
                     }
                 }
             }
+        }
+        EV_WINDOW_SELECTION_CHANGE => {
+            // Only note it: the timer checks the paragraph after a pause in typing.
+            PENDING.with(|p| p.set(true));
+            LAST_MOVE.with(|t| t.set(Some(Instant::now())));
         }
         EV_DOCUMENT_BEFORE_CLOSE => {
             if let Some(doc) = unsafe { arg_disp(params, 0) } {
@@ -748,6 +901,8 @@ unsafe extern "system" fn on_connection(this: *mut c_void, application: *mut c_v
             return Err("Advise failed");
         }
         unsafe { &*(this as *const ConnectObj) }.data.cp.set(Some((cp, cookie)));
+        let timer = unsafe { SetTimer(null_mut(), 0, TICK_MS, Some(on_tick)) };
+        TIMER.with(|t| t.set(timer));
         if let Some(inst) = unsafe { Com::borrowed(addin) } {
             let hook = Com(new_obj(&HOOK_VTBL, &HOOK_IIDS, ()));
             put(&inst, "Object", Var::dispatch(hook));
@@ -771,6 +926,10 @@ unsafe extern "system" fn on_disconnection(this: *mut c_void, _mode: i32, _custo
         }
         APP.with(|a| *a.borrow_mut() = None);
         DONE.with(|d| d.borrow_mut().clear());
+        let timer = TIMER.with(|t| t.replace(0));
+        if timer != 0 {
+            unsafe { KillTimer(null_mut(), timer) };
+        }
     }));
     S_OK
 }
