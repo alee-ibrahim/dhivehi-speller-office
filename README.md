@@ -51,12 +51,28 @@ Dhivehi checking from it:
 | Google Chrome | works the same way: on Windows, Chrome checks a language it has no Hunspell dictionary for with the Windows spellchecker |
 | Apps built on WebView2 (new Teams, new Outlook) | same engine as Edge; expected to work, not yet verified |
 | Notepad, RichEdit and XAML text boxes with spell checking on | use the same Windows API; not yet verified |
-| Word | not affected (uses its own speller interface, `dvspell64.dll`) |
+| Word | checks Dhivehi with its own speller interface (`dvspell64.dll`); see the Defender note below |
 
 The installer registers it machine-wide (`HKLM`); the per-user install
 registers it for the current user (`HKCU`) and gives "ALL APPLICATION
 PACKAGES" read access to the folder, because Windows runs spell checker
 providers in a sandboxed host process (`MsSpellCheckingHost.exe`).
+
+Any process that opens the Windows spellchecker starts that host as soon as
+one third-party provider is registered, whatever the language. Office does
+this too (Word loads the Windows spell checking API, for example for its
+custom dictionary), although it checks Dhivehi with `dvspell64.dll`. Where
+the Microsoft Defender attack surface reduction rule "Block all Office
+applications from creating child processes"
+(`D4F940AB-401B-4EFC-AADC-AD5F3C50688A`) is in block mode, Defender blocks
+that start and shows "Action blocked" (event 1121, `WINWORD.EXE` ->
+`C:\Windows\System32\MsSpellCheckingHost.exe`). Word's own spelling, Dhivehi
+included, keeps working; only the notification is a nuisance. Windows has no
+per-app switch for spell checker providers, so the provider cannot hide from
+Office. Either add an ASR exclusion for
+`C:\Windows\System32\MsSpellCheckingHost.exe` (per rule, in the same policy
+that sets the rule), or leave the Windows provider out on those PCs (Word is
+unaffected; Edge and Chrome then do not check Dhivehi).
 
 Edge and Chrome only check Dhivehi when it is one of their spellcheck
 languages. The machine installer turns that on for every user with the
