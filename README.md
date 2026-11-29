@@ -68,6 +68,13 @@ Group Policy manages these settings, add `dv` to the GPO's "Enable specific
 spellcheck languages" list instead. With the per-user install, turn Dhivehi on
 in the browser's language settings.
 
+With several spellcheck languages, Edge and Chrome underline a word only when
+every language's speller reports it. So the provider reports words in other
+scripts (English, for example) as unknown, without suggestions, and the other
+language's speller decides them; numbers, codes, addresses, Arabic quotations
+and mixed Thaana/Latin tokens are still accepted. With Dhivehi as the only
+language of a Windows spell checking app, Latin words are underlined.
+
 ## What it checks
 
 - A word is accepted when it is a corpus form, a Radheef headword, a

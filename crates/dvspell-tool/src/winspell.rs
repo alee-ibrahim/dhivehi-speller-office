@@ -106,8 +106,10 @@ fn show(text: &[u16], errs: &[(u32, u32, i32)]) -> String {
 const DEFAULT_TEXT: &str = "ތިޔަ މިކސން ވާހަކަ، ބަނުންވަނީ ރަމަޒާން އަހަރުވެސް ދިވެހިރާއްޖެ";
 
 /// The checker side, as apps see it.
+/// `DVSPELL_LANG` picks another language (e.g. en-US) to compare word boundaries.
 pub fn run(text: &str) {
     let text = if text.trim().is_empty() { DEFAULT_TEXT } else { text };
+    let lang = std::env::var("DVSPELL_LANG").unwrap_or_else(|_| "dv-MV".into());
     unsafe {
         CoInitializeEx(null_mut(), 0x2);
         let mut f = null_mut();
@@ -122,15 +124,15 @@ pub fn run(text: &str) {
         println!("supported languages: {}", strings(e).join(", "));
         let is_sup: unsafe extern "system" fn(*mut c_void, *const u16, *mut i32) -> HRESULT = std::mem::transmute(slot(f, 4));
         let mut ok = 0;
-        let hr = is_sup(f, wz("dv-MV").as_ptr(), &mut ok);
-        println!("IsSupported(dv-MV) hr={hr:#x} -> {ok}");
+        let hr = is_sup(f, wz(&lang).as_ptr(), &mut ok);
+        println!("IsSupported({lang}) hr={hr:#x} -> {ok}");
         if ok == 0 {
             release(f);
             return;
         }
         let create: unsafe extern "system" fn(*mut c_void, *const u16, *mut *mut c_void) -> HRESULT = std::mem::transmute(slot(f, 5));
         let mut sc = null_mut();
-        let hr = create(f, wz("dv-MV").as_ptr(), &mut sc);
+        let hr = create(f, wz(&lang).as_ptr(), &mut sc);
         println!("CreateSpellChecker hr={hr:#x}");
         if hr < 0 || sc.is_null() {
             release(f);

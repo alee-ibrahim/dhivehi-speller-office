@@ -372,9 +372,96 @@ unsafe extern "system" fn el_next(this: *mut c_void, out: *mut *mut c_void) -> H
 static ERRLIST_VTBL: IEnumSpellingErrorVtbl = IEnumSpellingErrorVtbl { base: IUnknownVtbl { QueryInterface: el_qi, AddRef: el_addref, Release: el_release }, Next: el_next };
 static ERRLIST_IIDS: [GUID; 1] = [IID_IENUMSPELLINGERROR];
 
-/// The spelling errors in `text`: (start, length) in UTF-16 units.
+/// The spelling errors in `text`: (start, length) in UTF-16 units, sorted.
+///
+/// Thaana words are checked by the engine. Words in other scripts are not ours
+/// to judge, but accepting them is wrong too: Chromium-based browsers (Edge,
+/// Chrome) with several spellcheck languages mark a word only when EVERY
+/// language reports the exact same (start, length), so a Divehi speller that
+/// accepts English words hides every English typo. Instead each foreign word
+/// is reported (no suggestions) and the other language's speller decides. As
+/// the match is on exact spans and other spellers split words differently
+/// ("e-mial" -> "mial", "dont't" and "foo.barr" whole), every plausible span is
+/// reported: each combination of a word-run start and a word-run end inside
+/// the token. Spans the other speller does not report are simply dropped.
+///
+/// Not reported (accepted, as before): tokens with Thaana letters (mixed
+/// tokens such as an acronym with a Thaana suffix are left alone, as the
+/// engine does), tokens with Arabic letters (quotations), and tokens with
+/// digits, `@` or `://` (numbers, codes, addresses).
 fn check_text(text: &[u16]) -> Vec<(u32, u32)> {
-    engine().paragraph_issues(text).iter().map(|i| (i.start as u32, i.len as u32)).collect()
+    let mut out: Vec<(u32, u32)> = engine().paragraph_issues(text).iter().map(|i| (i.start as u32, i.len as u32)).collect();
+    out.extend(foreign_spans(text));
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// A word character of a non-Thaana word: a letter or `_` (digits make the token skipped).
+fn word_unit(c: u16) -> bool {
+    c == b'_' as u16 || (!(0xD800..=0xDFFF).contains(&c) && char::from_u32(c as u32).is_some_and(char::is_alphabetic))
+}
+
+/// The spans to report for words outside Thaana; see `check_text`.
+fn foreign_spans(text: &[u16]) -> Vec<(u32, u32)> {
+    const MAX_RUNS: usize = 12;
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if dvspell::issues::js_space(text[i]) {
+            i += 1;
+            continue;
+        }
+        let ts = i;
+        while i < text.len() && !dvspell::issues::js_space(text[i]) {
+            i += 1;
+        }
+        let tok = &text[ts..i];
+        let skip = tok.iter().any(|&c| {
+            dvspell::thaana::is_thaana(c)
+                || (0x0600..=0x06FF).contains(&c) && c != 0x060C && c != 0x061B && c != 0x061F // Arabic letters/digits, not Divehi's ، ؛ ؟
+                || (0xFB50..=0xFDFF).contains(&c)
+                || (0xFE70..=0xFEFF).contains(&c) && c != 0xFEFF
+                || (b'0' as u16..=b'9' as u16).contains(&c)
+                || c == b'@' as u16
+        }) || tok.windows(3).any(|w| w == [b':' as u16, b'/' as u16, b'/' as u16]);
+        if skip {
+            continue;
+        }
+        // Word runs in the token.
+        let mut runs = Vec::new();
+        let mut j = 0;
+        while j < tok.len() {
+            if word_unit(tok[j]) {
+                let s = j;
+                while j < tok.len() && word_unit(tok[j]) {
+                    j += 1;
+                }
+                runs.push((s, j));
+            } else {
+                j += 1;
+            }
+        }
+        let span = |s: usize, e: usize| ((ts + s) as u32, (e - s) as u32);
+        if runs.len() > MAX_RUNS {
+            // A long chain (a path, a list): each run, and the whole.
+            out.extend(runs.iter().map(|&(s, e)| span(s, e)));
+            out.push(span(runs[0].0, runs[runs.len() - 1].1));
+            continue;
+        }
+        // A run end may also take a following '.' (an abbreviation).
+        let mut ends = Vec::new();
+        for &(_, e) in &runs {
+            ends.push(e);
+            if tok.get(e) == Some(&(b'.' as u16)) {
+                ends.push(e + 1);
+            }
+        }
+        for &(s, _) in &runs {
+            out.extend(ends.iter().filter(|&&e| e > s).map(|&e| span(s, e)));
+        }
+    }
+    out
 }
 unsafe fn check_into(text: *const u16, out: *mut *mut c_void) -> HRESULT {
     if out.is_null() {
@@ -658,5 +745,30 @@ mod tests {
         assert!(is_ours(&w("dv-MV")) && is_ours(&w("DV-mv")) && !is_ours(&w("en-US")));
         let t = w("ތިޔަ މިކސން ވާހަކަ");
         assert_eq!(check_text(&t), vec![(5, 6)]);
+    }
+    fn spans(s: &str) -> Vec<(u32, u32)> {
+        check_text(&w(s))
+    }
+    #[test]
+    fn foreign_words_are_left_to_the_other_speller() {
+        // Each word, without surrounding punctuation; the other speller decides.
+        assert_eq!(spans("teh quick"), vec![(0, 3), (4, 5)]);
+        assert_eq!(spans("(brwon), teh."), vec![(1, 5), (9, 3), (9, 4)]);
+        // Inner punctuation: every combination of run starts and ends.
+        assert_eq!(spans("e-mial"), vec![(0, 1), (0, 6), (2, 4)]);
+        assert_eq!(spans("dont't"), vec![(0, 4), (0, 6), (5, 1)]);
+        assert_eq!(spans("a_bcd"), vec![(0, 5)]);
+        assert_eq!(spans("café"), vec![(0, 4)]);
+        // Numbers, punctuation, codes and addresses: never reported.
+        for s in ["123", "1,234", "3.14", "12abc", "abc12", "-- ... !?", "@user", "http://example.com", "، ؛ ؟"] {
+            assert_eq!(spans(s), vec![], "{s}");
+        }
+        // Thaana as before; mixed Thaana/Latin tokens and Arabic quotations accepted.
+        assert_eq!(spans("ތިޔަ މިކސން teh"), vec![(5, 6), (12, 3)]);
+        assert_eq!(spans("UNDPއިން ހާ-teh ދިވެހިteh"), vec![]);
+        assert_eq!(spans("بسم الله"), vec![]);
+        // A long chain stays bounded.
+        let long = (0..40).map(|_| "ab").collect::<Vec<_>>().join(".");
+        assert_eq!(spans(&long).len(), 41);
     }
 }
