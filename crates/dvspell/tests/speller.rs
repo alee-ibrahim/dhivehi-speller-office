@@ -50,7 +50,9 @@ fn shipped_user_cases_and_floors() {
         let sg = dv.suggest(&u(typo), 3);
         assert!(!dv.known(&u(typo)) && s(&sg[0]) == meant, "{typo}: {:?}", sg.iter().map(|x| s(x)).collect::<Vec<_>>());
     }
-    assert!(DV_ALLOW.iter().all(|w| dv.known(&u(w))));
+    // Reviewed words are accepted, unless an Academy rule says otherwise
+    // (ހުށަހަޅާފިނަމަ: ނަމަ stands apart since word division 2024 §6(ށ)).
+    assert!(DV_ALLOW.iter().all(|w| dv.known(&u(w)) || dv.rule_fix(&u(w)).is_some()));
     assert!(spell_issues(&u("ރެފަރަންސް ނަންބަރު އަދި ޕެންސަން ފަންޑު"), dv, &none).is_empty(), "loanword variants");
     // Accuracy floors on clean text: set DVSPELL_EVAL_FILES to one or more
     // UTF-8 files (one paragraph per line, separated by ';'). Skipped otherwise.
@@ -63,7 +65,10 @@ fn shipped_user_cases_and_floors() {
     let r = run_eval(&sources, dv, 20261127);
     let recall = r.caught as f64 / r.planted as f64;
     let top3 = r.top3 as f64 / r.planted as f64;
-    let per1k = 1000.0 * r.clean_flags.len() as f64 / r.words as f64;
+    // Dictionary flags only: an Academy rule flag on real text is the rule working
+    // (published text often writes ނަމަ or ދެހާސް joined).
+    let dict_flags = r.clean_flags.iter().filter(|(w, _, _)| dv.rule_fix(&u(w)).is_none()).count();
+    let per1k = 1000.0 * dict_flags as f64 / r.words as f64;
     assert!(recall >= 0.95 && top3 >= 0.90 && per1k <= 7.0, "recall {recall:.3} top3 {top3:.3} flags/1k {per1k:.2}");
 }
 
@@ -158,13 +163,39 @@ fn dba_rules() {
         ("އަހަރުވެސް", "އަހަރު ވެސް", Rule::ParticleApart), // word division §6(ށ)
         ("ކުރިނަމަވެސް", "ކުރި ނަމަވެސް", Rule::ParticleApart),
         ("ރަމަޒާން", "ރަމަޟާން", Rule::RequiredDots),     // rules 1, 4, 6, 10
+        // ޜ is written ޝ (rule 5, DBA 2024), except where the book writes ޒ.
+        ("ޑިވިޜަން", "ޑިވިޝަން", Rule::AlwaysPlain),
+        ("ޓްރެޜަރީ", "ޓްރެޝަރީ", Rule::AlwaysPlain),
+        ("ޓެލެވިޜަން", "ޓެލެވިޒަން", Rule::AlwaysPlain),
+        // rule 5, the book's own pairs, as it gives them
+        ("މުއައްޛިން", "މުއައްޒިނު", Rule::AlwaysPlain),
+        ("ޥަހުމް", "ވަހުމު", Rule::AlwaysPlain),
+        ("ޥަޙީދު", "ވަޙީދު", Rule::AlwaysPlain),
+        // rule 11: ު, not a sukun, on ޢ / ޣ
+        ("މަޢްލޫމާތު", "މަޢުލޫމާތު", Rule::SukunAsUbufili),
+        ("އަޣްލަބިއްޔަތު", "އަޣުލަބިއްޔަތު", Rule::SukunAsUbufili),
+        // word division §6(ށ), the particles added in 2024
+        ("ވާނަމަ", "ވާ ނަމަ", Rule::ParticleApart),
+        ("ކަމާއެކު", "ކަމާ އެކު", Rule::ParticleApart),
+        ("ބީލަމާއިއެކު", "ބީލަމާއި އެކު", Rule::ParticleApart),
+        ("ސަރުކާރުނުވަތަ", "ސަރުކާރު ނުވަތަ", Rule::ParticleApart),
+        // word division §5(ށ): each number word apart; ވަނަ stays joined
+        ("ދެހާސް", "ދެ ހާސް", Rule::NumberApart),
+        ("އެއްހާސް", "އެއް ހާސް", Rule::NumberApart),
+        ("ދެހާސްވަނަ", "ދެ ހާސްވަނަ", Rule::NumberApart),
+        ("ފަސްސަތޭކަ", "ފަސް ސަތޭކަ", Rule::NumberApart),
+        ("ހަތަރުލައްކަ", "ހަތަރު ލައްކަ", Rule::NumberApart),
     ] {
         assert_eq!(fix(w), Some((want.to_string(), rule)), "{w}");
         assert!(!dv.known(&u(w)), "{w} should be flagged");
         assert_eq!(first(w), want, "{w}: first suggestion");
     }
     // Not flagged: protected and exception words, Radheef one-word forms, words written plain by default.
-    for w in ["ގައުމު", "ހަގީގަތް", "ޚިޔާލު", "ހަބަރު", "ޚަބަރު", "ޑިސެންބަރު", "މެއި", "އެއްވެސް", "ނަމަވެސް", "ގާނޫނު", "ޤާނޫނު", "ހައްގު", "ޙައްޤު", "ނާޡިމް", "ރަމަޟާން", "އިޝޫ"] {
+    for w in ["ގައުމު", "ހަގީގަތް", "ޚިޔާލު", "ހަބަރު", "ޚަބަރު", "ޑިސެންބަރު", "މެއި", "އެއްވެސް", "ނަމަވެސް", "ގާނޫނު", "ޤާނޫނު", "ހައްގު", "ޙައްޤު", "ނާޡިމް", "ރަމަޟާން", "އިޝޫ",
+        // new in 2024: single-word numbers stay whole; Radheef one-word forms; rule 8's two words;
+        // އެކު only after the comitative; a sukun headword; ޝ and ޒ spellings as the book writes them
+        "ދުވިސައްތަ", "ހާހާ", "ފަސްދޮޅަސް", "ހަތްދިހަ", "ހާސް", "ސަތޭކަ", "އެހެންނަމަވެސް", "އަދިވެސް", "ނުވަތަ", "އެކަމަކު", "ނަމަ",
+        "ވަސީލަތް", "ވަޞީލަތް", "ވަޢްޟު", "ޑިވިޝަން", "ޓެލެވިޒަން", "މަޢުލޫމާތު"] {
         assert_eq!(fix(w), None, "{w} should not break a rule");
     }
     // An Arabic name after a title keeps its letters (rule 5 is not applied to it).

@@ -1,3 +1,27 @@
+fold5	ޘ	ސ
+fold5	ޛ	ޒ
+fold5	ޟ	ޒ
+fold5	ޡ	ޒ
+fold5	ޥ	ވ
+fold5	ޜ	ޝ
+zhe-z	ޓެލެވިޜ	ޓެލެވިޒ
+plain-named-5	ޙާދިޘާ	ހާދިސާ
+plain-named-5	ބަޙުޘް	ބަހުސް
+plain-named-5	ޘާނަވީ	ސާނަވީ
+plain-named-5	އިޛުނަ	އިޒުނަ
+plain-named-5	މުއައްޛިން	މުއައްޒިނު
+plain-named-5	އިންޛާރު	އިންޒާރު
+plain-named-5	ޙާޟިރީ	ހާޒިރީ
+plain-named-5	މާޟީ	މާޒީ
+plain-named-5	އުސްތާޛު	އުސްތާޒު
+plain-named-5	ނާޡިރު	ނާޒިރު
+plain-named-5	ޥަޡީފާ	ވަޒީފާ
+plain-named-5	މަޡުލޫމް	މަޒުލޫމު
+plain-named-5	ޥަލީދު	ވަލީދު
+plain-named-5	ޥަހުމް	ވަހުމު
+plain-named-5	ޥަޙީދު	ވަޙީދު
+plain-named-5	ޑިވިޜަން	ޑިވިޝަން
+plain-named-5	ޓެލެވިޜަން	ޓެލެވިޒަން
 reduce-named	އަޞްލު	އަސްލު
 reduce-named	އުޞޫލު	އުސޫލު
 reduce-named	މަޤްޞަދު	މަގުސަދު
@@ -13,3 +37,61 @@ month	ސެޕްޓެމްބަރު	ސެޕްޓެންބަރު
 month	ސެޕްޓެމްބަރ	ސެޕްޓެންބަރު
 month	ނޮވެމްބަރު	ނޮވެންބަރު
 month	ޑިސެމްބަރު	ޑިސެންބަރު
+particle-apart	ނަމަވެސް	
+particle-apart	ނަމަ	
+particle-apart	ވެސް	
+particle-apart	ފަދަ	
+particle-apart	ޓަކައި	
+particle-apart	ފިޔަވައި	
+particle-apart	މެނުވީ	
+particle-apart	ކަހަލަ	
+particle-apart	ނުވަތަ	
+particle-apart	އެކަމަކު	
+particle-after-comitative	އެކު	ާ
+particle-after-comitative	އެކު	ާއި
+number-count	އެއް	
+number-count	ދެ	
+number-count	ތިން	
+number-count	ހަތަރު	
+number-count	ފަސް	
+number-count	ހަ	
+number-count	ހަތް	
+number-count	އަށް	
+number-count	ނުވަ	
+number-count	ދިހަ	
+number-count	ދިހައެއް	
+number-count	އެގާރަ	
+number-count	ބާރަ	
+number-count	ތޭރަ	
+number-count	ސާދަ	
+number-count	ފަނަރަ	
+number-count	ސޯޅަ	
+number-count	ސަތާރަ	
+number-count	އަށާރަ	
+number-count	ނަވާރަ	
+number-count	ވިހި	
+number-count	އެކާވީސް	
+number-count	ބާވީސް	
+number-count	ތޭވީސް	
+number-count	ސައުވީސް	
+number-count	ފަންސަވީސް	
+number-count	ސައްބީސް	
+number-count	ހަތާވީސް	
+number-count	އަށާވީސް	
+number-count	ނަވާވީސް	
+number-count	ތިރީސް	
+number-count	ސާޅީސް	
+number-count	ފަންސާސް	
+number-count	ފަސްދޮޅަސް	
+number-count	ހަތްދިހަ	
+number-count	ހައްދިހަ	
+number-count	އައްޑިހަ	
+number-count	އަށްޑިހަ	
+number-count	ނުވަދިހަ	
+number-count	ސަތޭކަ	
+number-count	ދުވިސައްތަ	
+number-scale	ސަތޭކަ	
+number-scale	ހާސް	
+number-scale	ލައްކަ	
+number-scale	މިލިއަން	
+number-scale	ބިލިއަން	

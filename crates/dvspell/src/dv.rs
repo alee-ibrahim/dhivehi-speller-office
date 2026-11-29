@@ -98,6 +98,19 @@ pub struct DvSpeller {
     months: FxHashMap<Word, Word>,
     /// Rule 3: ޚ/ޣ dropped -> the headword with them.
     nodrop: FxHashMap<Word, Word>,
+    /// Rule 5's table: dotted letter -> plain letter (ޜ -> ޝ by default).
+    fold5: Vec<(Ch, Ch)>,
+    /// Rule 5: word starts in which the book writes ޜ as ޒ (ޓެލެވިޜ- -> ޓެލެވިޒ-).
+    zhe_z: Vec<(Word, Word)>,
+    /// Rule 5's own example pairs: dotted -> plain, exactly as the book gives them.
+    named5: FxHashMap<Word, Word>,
+    /// §6(ށ) particles that stand apart, longest first.
+    particles: Vec<Vec<Ch>>,
+    /// The comitative endings after which އެކު stands apart (ާ, ާއި).
+    comitative: Vec<Vec<Ch>>,
+    /// §5(ށ): count words and scale words, each written apart.
+    count_words: Vec<Vec<Ch>>,
+    scale_words: Vec<Vec<Ch>>,
     prefixes: Vec<Vec<Ch>>,
     clitics: Vec<Vec<Ch>>,
     cache: Mutex<FxHashMap<Word, bool>>,
@@ -249,6 +262,13 @@ impl DvSpeller {
         // Other word-level DBA spelling rules (data/dba-spelling.tsv).
         let mut reduce_named: FxHashMap<Word, Word> = FxHashMap::default();
         let mut months: FxHashMap<Word, Word> = FxHashMap::default();
+        let mut fold5: Vec<(Ch, Ch)> = Vec::new();
+        let mut zhe_z: Vec<(Word, Word)> = Vec::new();
+        let mut named5: FxHashMap<Word, Word> = FxHashMap::default();
+        let mut particles: Vec<Vec<Ch>> = Vec::new();
+        let mut comitative: Vec<Vec<Ch>> = Vec::new();
+        let mut count_words: Vec<Vec<Ch>> = Vec::new();
+        let mut scale_words: Vec<Vec<Ch>> = Vec::new();
         for line in data.spelling.lines() {
             let c: Vec<&str> = line.split('\t').collect();
             if c.len() < 3 {
@@ -262,9 +282,24 @@ impl DvSpeller {
                 "month" => {
                     months.insert(from, to);
                 }
+                "fold5" if from.len() == 1 && to.len() == 1 => fold5.push((from[0], to[0])),
+                "zhe-z" => zhe_z.push((from, to)),
+                "plain-named-5" => {
+                    named5.insert(from, to);
+                }
+                "particle-apart" => particles.push(from.to_vec()),
+                "particle-after-comitative" => {
+                    particles.push(from.to_vec());
+                    comitative.push(to.to_vec());
+                }
+                "number-count" => count_words.push(from.to_vec()),
+                "number-scale" => scale_words.push(from.to_vec()),
                 _ => {}
             }
         }
+        particles.dedup();
+        particles.sort_by_key(|p| std::cmp::Reverse(p.len())); // stable: ނަމަވެސް before ނަމަ and ވެސް
+        count_words.sort_by_key(|c| std::cmp::Reverse(c.len()));
         // Rule 3 (ޚ ޣ are Dhivehi sounds, never dropped): a Radheef headword with ޚ or
         // ޣ written with ހ / ގ instead, unless that plain spelling is a headword itself
         // (ހަބަރު, the medicine, beside ޚަބަރު, news).
@@ -305,6 +340,13 @@ impl DvSpeller {
             reduce_named,
             months,
             nodrop,
+            fold5,
+            zhe_z,
+            named5,
+            particles,
+            comitative,
+            count_words,
+            scale_words,
             prefixes: PREFIXES.iter().map(|p| u(p)).collect(),
             clitics: CLITICS.iter().map(|p| u(p)).collect(),
             cache: Mutex::new(FxHashMap::default()),
@@ -580,8 +622,13 @@ impl DvSpeller {
             if out.len() >= n {
                 break;
             }
-            let word = self.cands[id as usize].to_vec();
-            if out.iter().any(|s| s.word == word) || self.rule_fix(&word).is_some() {
+            let mut word = self.cands[id as usize].to_vec();
+            // A candidate that breaks a rule is offered in its correct form
+            // (ނެތްނށަމަ -> ނެތް ނަމަ, not ނެތްނަމަ).
+            if let Some((fixed, _)) = self.rule_fix(&word) {
+                word = fixed;
+            }
+            if out.iter().any(|s| s.word == word) || word.as_slice() == w {
                 continue;
             }
             out.push(Scored { word, distance: d });
@@ -664,6 +711,9 @@ impl DvSpeller {
         if let Some(p) = lookup_inflected(&self.months, w) {
             return Some((p, Rule::MonthName));
         }
+        if let Some(p) = lookup_inflected(&self.named5, w) {
+            return Some((p, Rule::AlwaysPlain));
+        }
         if let Some(p) = self.always_plain(w) {
             return Some((p, Rule::AlwaysPlain));
         }
@@ -674,25 +724,83 @@ impl DvSpeller {
                 return Some((d, Rule::KeepDhivehiSounds));
             }
         }
+        if let Some(s) = self.number_apart(w) {
+            return Some((s, Rule::NumberApart));
+        }
         if let Some(s) = self.particle_apart(w) {
             return Some((s, Rule::ParticleApart));
+        }
+        if let Some(s) = self.sukun_as_ubufili(w) {
+            return Some((s, Rule::SukunAsUbufili));
         }
         None
     }
 
-    /// Rule 5: ޘ ޛ ޟ ޡ ޥ ޜ are always written ސ ޒ ޒ ޒ ވ ޒ, except in the words
-    /// the rules keep dotted. Only flagged when the plain spelling is evidenced
+    /// Word division 2024 §5(ށ): each number word is written apart. Only a count
+    /// word glued to a scale word (ސަތޭކަ, ހާސް, ލައްކަ, މިލިއަން, ބިލިއަން), with
+    /// an optional ordinal ވަނަ, which stays joined (§5(ނ)): ދެހާސް -> ދެ ހާސް,
+    /// ދެހާސްވަނަ -> ދެ ހާސްވަނަ. Single-word numbers (ދުވިސައްތަ, ހާހާ, ފަސްދޮޅަސް)
+    /// stay whole. Radheef's one-word ފަސްސަތޭކަ is flagged too: the 2024 rule wins.
+    fn number_apart(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        let vana = u("ވަނަ");
+        let body = if ends_with(w, &vana) { &w[..w.len() - vana.len()] } else { w };
+        for c in &self.count_words {
+            if body.len() <= c.len() || &body[..c.len()] != c.as_slice() {
+                continue;
+            }
+            let rest = &body[c.len()..];
+            if self.scale_words.iter().any(|s| s.as_slice() == rest) {
+                let mut out = c.clone();
+                out.push(b' ' as u16);
+                out.extend_from_slice(&w[c.len()..]);
+                return Some(out);
+            }
+        }
+        None
+    }
+
+    /// Thikijehi rule 11: a sukun on ޢ or ޣ inside an Arabic word is written as
+    /// ު (މަޢުލޫމާތު, not މަޢްލޫމާތު; އަޣުލަބިއްޔަތު). Flagged only when that
+    /// spelling is in use (5+ times in the corpus) or a Radheef headword, and the
+    /// word is not a headword with the sukun itself (ވަޢްޟު); a slip like ރާޢްޖޭ
+    /// (for ރާއްޖޭ) is left to the dictionary.
+    fn sukun_as_ubufili(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        if self.spelling_off() || self.raw_heads.contains(w) {
+            return None;
+        }
+        let mut out = w.to_vec();
+        let mut changed = false;
+        for i in 0..w.len().saturating_sub(2) {
+            if (w[i] == 0x07A2 || w[i] == 0x07A3) && w[i + 1] == SUKUN && is_cons(w[i + 2]) {
+                out[i + 1] = 0x07AA;
+                changed = true;
+            }
+        }
+        if !changed || self.is_protected(w) {
+            return None;
+        }
+        let ok = self.count(&out) >= MIN_COUNT || self.raw_heads.contains(out.as_slice()) || stems_of(&out).iter().any(|s| self.raw_heads.contains(s.as_slice()));
+        ok.then_some(out)
+    }
+
+    /// Rule 5: ޘ ޛ ޟ ޡ ޥ ޜ are always written ސ ޒ ޒ ޒ ވ ޝ (ޜ as ޒ only in the
+    /// words the book writes so: ޓެލެވިޒަން), except in the words the rules keep dotted. Only flagged when the plain spelling is evidenced
     /// (Radheef, or in use: 50+ times and at least a quarter as often as the
     /// dotted one), the same bar the dhivehi-rules fixer uses, since an
     /// unlisted Arabic name looks just like a word to reduce.
     fn always_plain(&self, w: &[Ch]) -> Option<Vec<Ch>> {
-        if self.spelling_off() || !w.iter().any(|&c| ALWAYS_PLAIN.iter().any(|&(d, _)| d == c)) {
+        if self.spelling_off() || !w.iter().any(|&c| self.fold5.iter().any(|&(d, _)| d == c)) {
             return None;
         }
         if self.is_protected(w) {
             return None;
         }
-        let plain: Vec<Ch> = w.iter().map(|&c| ALWAYS_PLAIN.iter().find(|&&(d, _)| d == c).map_or(c, |&(_, p)| p)).collect();
+        let mut plain: Vec<Ch> = w.to_vec();
+        if let Some((d, p)) = self.zhe_z.iter().find(|(d, _)| w.starts_with(d)) {
+            plain.splice(..d.len(), p.iter().copied());
+            plain.iter_mut().for_each(|c| if *c == 0x079C { *c = 0x0792 });
+        }
+        let plain: Vec<Ch> = plain.iter().map(|&c| self.fold5.iter().find(|&&(d, _)| d == c).map_or(c, |&(_, p)| p)).collect();
         let (cp, cw) = (self.count(&plain), self.count(w));
         let evidenced = self.raw_heads.contains(plain.as_slice()) || (cp >= 50 && 4 * cp >= cw) || stems_of(&plain).iter().any(|s| self.raw_heads.contains(s.as_slice()));
         evidenced.then_some(plain)
@@ -706,25 +814,29 @@ impl DvSpeller {
         self.reduce_named.is_empty() && self.months.is_empty()
     }
 
-    /// §6(ށ) of the 2024 word-division rules: ވެސް, ނަމަވެސް, ފަދަ, ޓަކައި,
-    /// ފިޔަވައި, މެނުވީ, ކަހަލަ always stand apart. A joined form Radheef lists
-    /// as one word (އެއްވެސް, ކޮންމެވެސް) is not an error.
+    /// §6(ށ) of the 2024 word-division rules: ވެސް, ނަމަވެސް, ނަމަ, ފަދަ, ޓަކައި,
+    /// ފިޔަވައި, މެނުވީ, ކަހަލަ, ނުވަތަ, އެކަމަކު, and އެކު after the comitative
+    /// -ާ / -ާއި (ކަމާއެކު), always stand apart. A joined form Radheef lists as
+    /// one word (އެއްވެސް, ކޮންމެވެސް, އެހެންނަމަވެސް) is not an error.
     fn particle_apart(&self, w: &[Ch]) -> Option<Vec<Ch>> {
         if self.spelling_off() || self.raw_heads.contains(w) {
             return None;
         }
-        for p in NON_ATTACHING {
-            let p = u(p);
-            if w.len() <= p.len() + 1 || !ends_with(w, &p) {
+        let ekku = u("އެކު");
+        for p in &self.particles {
+            if w.len() <= p.len() + 1 || !ends_with(w, p) {
                 continue;
             }
             let stem = &w[..w.len() - p.len()];
             if skeleton_len(stem) < 1 || !is_mark(last(stem)) {
                 continue;
             }
+            if *p == ekku && !self.comitative.iter().any(|c| ends_with(stem, c)) {
+                continue;
+            }
             let mut out = stem.to_vec();
             out.push(b' ' as u16);
-            out.extend_from_slice(&p);
+            out.extend_from_slice(p);
             return Some(out);
         }
         None
@@ -738,7 +850,7 @@ pub enum Rule {
     RequiredDots,
     /// Thikijehi rule 9: the book's own examples of words written plain (ގައުމު, ހަގީގަތް …).
     PlainNamed,
-    /// Thikijehi rule 5: ޘ ޛ ޟ ޡ ޥ ޜ are always written plain.
+    /// Thikijehi rule 5: ޘ ޛ ޟ ޡ ޥ ޜ are always written plain (ޜ as ޝ), and the book's own pairs.
     AlwaysPlain,
     /// Thikijehi rule 3: ޚ and ޣ are Dhivehi sounds and are never dropped.
     KeepDhivehiSounds,
@@ -746,6 +858,10 @@ pub enum Rule {
     MonthName,
     /// Word division 2024 §6(ށ): particles that always stand apart.
     ParticleApart,
+    /// Word division 2024 §5(ށ): each number word apart (ދެ ހާސް).
+    NumberApart,
+    /// Thikijehi rule 11: ު, not a sukun, on ޢ / ޣ inside an Arabic word (މަޢުލޫމާތު).
+    SukunAsUbufili,
 }
 
 impl Rule {
@@ -757,14 +873,12 @@ impl Rule {
             Rule::KeepDhivehiSounds => "thikijehi-3-keep-kh-gh",
             Rule::MonthName => "month-official",
             Rule::ParticleApart => "division-6sh-particle-apart",
+            Rule::NumberApart => "division-5sh-number-apart",
+            Rule::SukunAsUbufili => "thikijehi-11-ubufili",
         }
     }
 }
 
-/// Rule 5's substitution table.
-const ALWAYS_PLAIN: [(Ch, Ch); 6] = [(0x0798, 0x0790), (0x079B, 0x0792), (0x079F, 0x0792), (0x07A1, 0x0792), (0x07A5, 0x0788), (0x079C, 0x0792)];
-/// §6(ށ) particles, longest first so ނަމަވެސް is taken whole.
-const NON_ATTACHING: [&str; 7] = ["ނަމަވެސް", "ފިޔަވައި", "ކަހަލަ", "ޓަކައި", "މެނުވީ", "ވެސް", "ފަދަ"];
 /// Case and derivational endings for finding an inflected word's base (as in dhivehi-rules' `stems`).
 const STEM_ENDINGS: [&str; 18] = ["ތަކުގައި", "ތަކުގެ", "ތަކަށް", "ތަކުން", "ތައް", "ގައި", "އަކީ", "އަށް", "އިން", "އާއި", "އެއް", "ގެ", "ށް", "ން", "އާ", "އީ", "ކަން", "ކޮށް"];
 

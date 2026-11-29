@@ -245,10 +245,21 @@ pub fn run_eval(sources: &[(&str, Vec<Vec<Ch>>)], dv: &DvSpeller, seed: u32) -> 
                     f
                 })
                 .collect();
-            if fixed.first() == Some(p) {
+            // The meant word as written, or in its rule-correct form when the source
+            // text itself breaks a rule (ނެތްނަމަ in the text, ނެތް ނަމަ suggested).
+            let right = |f: &Vec<Ch>| {
+                f == p
+                    || dv.rule_fix(target).is_some_and(|(t, _)| {
+                        let mut q = p[..ms].to_vec();
+                        q.extend_from_slice(&t);
+                        q.extend_from_slice(&p[me..]);
+                        *f == q
+                    })
+            };
+            if fixed.first().is_some_and(right) {
                 res.top1 += 1;
             }
-            if fixed.contains(p) {
+            if fixed.iter().any(right) {
                 res.top3 += 1;
                 bk.top3 += 1;
             }

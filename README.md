@@ -76,13 +76,19 @@ providers in a sandboxed host process (`MsSpellCheckingHost.exe`).
   plain letters (ގާނޫނު, ހައްގު stay correct), and a plain spelling that is a
   dictionary word of its own (ސަފަރު "travel", އަމަލު) is never flagged.
 - The other word-level Dhivehi Academy rules, each with the correct form first:
-  ޘ ޛ ޟ ޡ ޥ ޜ are always written plain (ޛިކުރު → ޒިކުރު; rule 5, where the plain
-  spelling is evidenced, not on a name after a title); the thikijehi book's own
-  plain examples (ޤައުމު → ގައުމު, ޙަޤީޤަތް → ހަގީގަތް; rule 9); ޚ and ޣ are never
-  dropped (ހިޔާލު → ޚިޔާލު; rule 3); official month spellings (ޑިސެމްބަރު →
-  ޑިސެންބަރު); and the particles that always stand apart (އަހަރުވެސް →
-  އަހަރު ވެސް; word division §6(ށ)). Rules that need more than one word or the
-  context (joining split words, register, grammar) are left to a grammar checker.
+  ޘ ޛ ޟ ޡ ޥ ޜ are always written plain, ޜ as ޝ (ޛިކުރު → ޒިކުރު, ޑިވިޜަން →
+  ޑިވިޝަން, but ޓެލެވިޜަން → ޓެލެވިޒަން as the book writes it; rule 5, with the
+  book's own pairs such as ޥަހުމް → ވަހުމު; where the plain spelling is evidenced,
+  not on a name after a title); the thikijehi book's own plain examples (ޤައުމު →
+  ގައުމު, ޙަޤީޤަތް → ހަގީގަތް; rule 9); ޚ and ޣ are never dropped (ހިޔާލު → ޚިޔާލު;
+  rule 3); ު rather than a sukun on ޢ / ޣ (މަޢްލޫމާތު → މަޢުލޫމާތު; rule 11, where
+  that spelling is in use); official month spellings (ޑިސެމްބަރު → ޑިސެންބަރު); the
+  particles that always stand apart, ވެސް, ނަމަވެސް, ނަމަ, ފަދަ, ޓަކައި, ފިޔަވައި,
+  މެނުވީ, ކަހަލަ, ނުވަތަ, އެކަމަކު, and އެކު after -ާ / -ާއި (އަހަރުވެސް → އަހަރު
+  ވެސް, ވާނަމަ → ވާ ނަމަ, ކަމާއެކު → ކަމާ އެކު; word division §6(ށ)); and number
+  words written apart (ދެހާސް → ދެ ހާސް, ދެހާސްވަނަ → ދެ ހާސްވަނަ; §5(ށ)). Rules
+  that need more than one word or the context (joining split words, a dotted
+  atoll code, levels of respect, register, grammar) are left to a grammar checker.
 - Rare corpus forms that are one slip from a much more common form are
   treated as typos.
 - Suggestions (up to 3) are ranked by an edit distance tuned to the Divehi
