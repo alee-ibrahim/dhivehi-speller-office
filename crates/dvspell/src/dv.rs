@@ -12,7 +12,8 @@
 //! identical decisions and suggestion order, plus one rule of its own: plain
 //! spellings of the words the Dhivehi Academy requires dotted (Hijri months,
 //! Arabic titles, religious terms, protected Arabic names) are flagged with the
-//! official dotted form first (`required_fix`, data/thikijehi-required.tsv).
+//! official dotted form first (`required_fix`, data/thikijehi-required.tsv),
+//! and the other word-level Academy rules (`rule_fix`, data/dba-spelling.tsv).
 
 use crate::thaana::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -59,6 +60,8 @@ pub struct DvData {
     pub suspects: Vec<String>,
     /// `<dotted word> TAB <category>` lines (data/thikijehi-required.tsv); empty = no required-thikijehi check.
     pub required: String,
+    /// `<kind> TAB <from> TAB <to>` lines (data/dba-spelling.tsv); empty = these rules off.
+    pub spelling: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +88,16 @@ pub struct DvSpeller {
     dotted_forms: Vec<Word>,
     /// Plain spelling -> the dotted spelling the Academy requires.
     required: FxHashMap<Word, Word>,
+    /// Words the rules keep dotted; never reduced.
+    protected: FxHashSet<Word>,
+    /// Radheef headwords exactly as listed.
+    raw_heads: FxHashSet<Word>,
+    /// Rule 9, the book's named examples: dotted -> plain.
+    reduce_named: FxHashMap<Word, Word>,
+    /// Non-standard month spelling -> official.
+    months: FxHashMap<Word, Word>,
+    /// Rule 3: ޚ/ޣ dropped -> the headword with them.
+    nodrop: FxHashMap<Word, Word>,
     prefixes: Vec<Vec<Ch>>,
     clitics: Vec<Vec<Ch>>,
     cache: Mutex<FxHashMap<Word, bool>>,
@@ -230,6 +243,43 @@ impl DvSpeller {
             }
             required.entry(plain).or_insert(dotted);
         }
+        // Every word the rules keep dotted (names, months, titles, religious terms,
+        // meaning pairs): never reduced to plain letters.
+        let protected: FxHashSet<Word> = data.required.lines().filter_map(|l| l.split('\t').next()).filter(|w| !w.is_empty()).map(|w| u(w).into()).collect();
+        // Other word-level DBA spelling rules (data/dba-spelling.tsv).
+        let mut reduce_named: FxHashMap<Word, Word> = FxHashMap::default();
+        let mut months: FxHashMap<Word, Word> = FxHashMap::default();
+        for line in data.spelling.lines() {
+            let c: Vec<&str> = line.split('\t').collect();
+            if c.len() < 3 {
+                continue;
+            }
+            let (from, to): (Word, Word) = (u(c[1]).into(), u(c[2]).into());
+            match c[0] {
+                "reduce-named" => {
+                    reduce_named.insert(from, to);
+                }
+                "month" => {
+                    months.insert(from, to);
+                }
+                _ => {}
+            }
+        }
+        // Rule 3 (ޚ ޣ are Dhivehi sounds, never dropped): a Radheef headword with ޚ or
+        // ޣ written with ހ / ގ instead, unless that plain spelling is a headword itself
+        // (ހަބަރު, the medicine, beside ޚަބަރު, news).
+        let mut nodrop: FxHashMap<Word, Word> = FxHashMap::default();
+        if !data.spelling.is_empty() {
+            for h in &raw_heads {
+                if !h.iter().any(|&c| c == 0x079A || c == 0x07A3) {
+                    continue;
+                }
+                let plain: Word = h.iter().map(|&c| if c == 0x079A { 0x0780 } else if c == 0x07A3 { 0x078E } else { c }).collect::<Vec<_>>().into();
+                if !raw_heads.contains(&plain) && skeleton_len(&plain) >= 2 {
+                    nodrop.insert(plain, h.clone());
+                }
+            }
+        }
         let mut allow = FxHashSet::default();
         for a in DV_ALLOW {
             allow.insert(u(a).into_boxed_slice());
@@ -250,6 +300,11 @@ impl DvSpeller {
             by_fold,
             dotted_forms,
             required,
+            protected,
+            raw_heads,
+            reduce_named,
+            months,
+            nodrop,
             prefixes: PREFIXES.iter().map(|p| u(p)).collect(),
             clitics: CLITICS.iter().map(|p| u(p)).collect(),
             cache: Mutex::new(FxHashMap::default()),
@@ -464,7 +519,7 @@ impl DvSpeller {
             let f = fold_dotted(w);
             v = f != w && !self.mixed_dots(w) && self.plain_known(&f) && !self.rare_near_common(&f);
         }
-        if v && self.required_fix(w).is_some() {
+        if v && self.rule_fix(w).is_some() {
             v = false;
         }
         if let Ok(mut c) = self.cache.lock() {
@@ -517,7 +572,7 @@ impl DvSpeller {
         scored.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         let mut out: Vec<Scored> = Vec::with_capacity(n);
         // A plain spelling of a word the Academy requires dotted: the official form comes first.
-        if let Some(d) = self.required_fix(w) {
+        if let Some((d, _)) = self.rule_fix(w) {
             let dist = thaana_distance(w, &d, f64::INFINITY);
             out.push(Scored { word: d, distance: dist });
         }
@@ -526,7 +581,7 @@ impl DvSpeller {
                 break;
             }
             let word = self.cands[id as usize].to_vec();
-            if out.iter().any(|s| s.word == word) || self.required_fix(&word).is_some() {
+            if out.iter().any(|s| s.word == word) || self.rule_fix(&word).is_some() {
                 continue;
             }
             out.push(Scored { word, distance: d });
@@ -593,4 +648,194 @@ impl DvSpeller {
     pub fn suggest(&self, w: &[Ch], n: usize) -> Vec<Vec<Ch>> {
         self.suggest_scored(w, n).into_iter().map(|s| s.word).collect()
     }
+
+    /// A Dhivehi Academy spelling rule this word breaks, with the correct form.
+    /// Checked before the dictionary: a rule flag wins over "the word is in the corpus".
+    pub fn rule_fix(&self, w: &[Ch]) -> Option<(Vec<Ch>, Rule)> {
+        if skeleton_len(w) < 2 {
+            return None;
+        }
+        if let Some(d) = self.required_fix(w) {
+            return Some((d, Rule::RequiredDots));
+        }
+        if let Some(p) = lookup_inflected(&self.reduce_named, w) {
+            return Some((p, Rule::PlainNamed));
+        }
+        if let Some(p) = lookup_inflected(&self.months, w) {
+            return Some((p, Rule::MonthName));
+        }
+        if let Some(p) = self.always_plain(w) {
+            return Some((p, Rule::AlwaysPlain));
+        }
+        if let Some(d) = lookup_inflected(&self.nodrop, w) {
+            // The plain spelling in heavy use with the ޚ/ޣ spelling unseen is more
+            // likely a different word than a dropped letter: leave it.
+            if !(self.count(w) >= 50 && self.count(&d) == 0) {
+                return Some((d, Rule::KeepDhivehiSounds));
+            }
+        }
+        if let Some(s) = self.particle_apart(w) {
+            return Some((s, Rule::ParticleApart));
+        }
+        None
+    }
+
+    /// Rule 5: ޘ ޛ ޟ ޡ ޥ ޜ are always written ސ ޒ ޒ ޒ ވ ޒ, except in the words
+    /// the rules keep dotted. Only flagged when the plain spelling is evidenced
+    /// (Radheef, or in use: 50+ times and at least a quarter as often as the
+    /// dotted one), the same bar the dhivehi-rules fixer uses, since an
+    /// unlisted Arabic name looks just like a word to reduce.
+    fn always_plain(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        if self.spelling_off() || !w.iter().any(|&c| ALWAYS_PLAIN.iter().any(|&(d, _)| d == c)) {
+            return None;
+        }
+        if self.is_protected(w) {
+            return None;
+        }
+        let plain: Vec<Ch> = w.iter().map(|&c| ALWAYS_PLAIN.iter().find(|&&(d, _)| d == c).map_or(c, |&(_, p)| p)).collect();
+        let (cp, cw) = (self.count(&plain), self.count(w));
+        let evidenced = self.raw_heads.contains(plain.as_slice()) || (cp >= 50 && 4 * cp >= cw) || stems_of(&plain).iter().any(|s| self.raw_heads.contains(s.as_slice()));
+        evidenced.then_some(plain)
+    }
+
+    fn is_protected(&self, w: &[Ch]) -> bool {
+        self.protected.contains(w) || stems_of(w).iter().any(|s| self.protected.contains(s.as_slice()))
+    }
+
+    fn spelling_off(&self) -> bool {
+        self.reduce_named.is_empty() && self.months.is_empty()
+    }
+
+    /// §6(ށ) of the 2024 word-division rules: ވެސް, ނަމަވެސް, ފަދަ, ޓަކައި,
+    /// ފިޔަވައި, މެނުވީ, ކަހަލަ always stand apart. A joined form Radheef lists
+    /// as one word (އެއްވެސް, ކޮންމެވެސް) is not an error.
+    fn particle_apart(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        if self.spelling_off() || self.raw_heads.contains(w) {
+            return None;
+        }
+        for p in NON_ATTACHING {
+            let p = u(p);
+            if w.len() <= p.len() + 1 || !ends_with(w, &p) {
+                continue;
+            }
+            let stem = &w[..w.len() - p.len()];
+            if skeleton_len(stem) < 1 || !is_mark(last(stem)) {
+                continue;
+            }
+            let mut out = stem.to_vec();
+            out.push(b' ' as u16);
+            out.extend_from_slice(&p);
+            return Some(out);
+        }
+        None
+    }
+}
+
+/// Which Dhivehi Academy rule a word breaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    /// Thikijehi rules 1, 4, 6, 10: words that keep their dotted letters (months, titles, religious terms, names).
+    RequiredDots,
+    /// Thikijehi rule 9: the book's own examples of words written plain (ގައުމު, ހަގީގަތް …).
+    PlainNamed,
+    /// Thikijehi rule 5: ޘ ޛ ޟ ޡ ޥ ޜ are always written plain.
+    AlwaysPlain,
+    /// Thikijehi rule 3: ޚ and ޣ are Dhivehi sounds and are never dropped.
+    KeepDhivehiSounds,
+    /// Official month spellings (Gazette, 13 August 2013).
+    MonthName,
+    /// Word division 2024 §6(ށ): particles that always stand apart.
+    ParticleApart,
+}
+
+impl Rule {
+    pub fn id(self) -> &'static str {
+        match self {
+            Rule::RequiredDots => "thikijehi-required",
+            Rule::PlainNamed => "thikijehi-9-named",
+            Rule::AlwaysPlain => "thikijehi-5-always-plain",
+            Rule::KeepDhivehiSounds => "thikijehi-3-keep-kh-gh",
+            Rule::MonthName => "month-official",
+            Rule::ParticleApart => "division-6sh-particle-apart",
+        }
+    }
+}
+
+/// Rule 5's substitution table.
+const ALWAYS_PLAIN: [(Ch, Ch); 6] = [(0x0798, 0x0790), (0x079B, 0x0792), (0x079F, 0x0792), (0x07A1, 0x0792), (0x07A5, 0x0788), (0x079C, 0x0792)];
+/// §6(ށ) particles, longest first so ނަމަވެސް is taken whole.
+const NON_ATTACHING: [&str; 7] = ["ނަމަވެސް", "ފިޔަވައި", "ކަހަލަ", "ޓަކައި", "މެނުވީ", "ވެސް", "ފަދަ"];
+/// Case and derivational endings for finding an inflected word's base (as in dhivehi-rules' `stems`).
+const STEM_ENDINGS: [&str; 18] = ["ތަކުގައި", "ތަކުގެ", "ތަކަށް", "ތަކުން", "ތައް", "ގައި", "އަކީ", "އަށް", "އިން", "އާއި", "އެއް", "ގެ", "ށް", "ން", "އާ", "އީ", "ކަން", "ކޮށް"];
+
+/// Possible bases of an inflected word: the word minus an ending, with the
+/// dative's ަ put back to ު, or a dropped final ު restored.
+fn stems_of(w: &[Ch]) -> Vec<Vec<Ch>> {
+    let mut out = Vec::new();
+    for e in STEM_ENDINGS {
+        let e = u(e);
+        if ends_with(w, &e) && w.len() >= e.len() + 3 {
+            let base = &w[..w.len() - e.len()];
+            out.push(base.to_vec());
+            let l = last(base);
+            if l == 0x07A6 {
+                let mut b = base[..base.len() - 1].to_vec();
+                b.push(0x07AA);
+                out.push(b);
+            } else if !is_mark(l) {
+                let mut b = base.to_vec();
+                b.push(0x07AA);
+                out.push(b);
+            }
+        }
+    }
+    out
+}
+
+/// `map[w]`, or for an inflected `w` the mapped base with the same ending.
+fn lookup_inflected(map: &FxHashMap<Word, Word>, w: &[Ch]) -> Option<Vec<Ch>> {
+    if map.is_empty() {
+        return None;
+    }
+    if let Some(t) = map.get(w) {
+        return Some(t.to_vec());
+    }
+    for e in STEM_ENDINGS {
+        let e = u(e);
+        if !ends_with(w, &e) || w.len() < e.len() + 3 {
+            continue;
+        }
+        let base = &w[..w.len() - e.len()];
+        if let Some(t) = map.get(base) {
+            let mut out = t.to_vec();
+            out.extend_from_slice(&e);
+            return Some(out);
+        }
+        let l = last(base);
+        // ގައުމު + ަށް -> ގައުމަށް: the dative turns the final ު into ަ
+        if l == 0x07A6 {
+            let mut k = base[..base.len() - 1].to_vec();
+            k.push(0x07AA);
+            if let Some(t) = map.get(k.as_slice()) {
+                if last(t) == 0x07AA {
+                    let mut out = t[..t.len() - 1].to_vec();
+                    out.push(0x07A6);
+                    out.extend_from_slice(&e);
+                    return Some(out);
+                }
+            }
+        } else if !is_mark(l) {
+            // a final ު dropped before a sign-initial ending (ގައުމ + އިން is written ގައުމުން elsewhere)
+            let mut k = base.to_vec();
+            k.push(0x07AA);
+            if let Some(t) = map.get(k.as_slice()) {
+                if last(t) == 0x07AA {
+                    let mut out = t[..t.len() - 1].to_vec();
+                    out.extend_from_slice(&e);
+                    return Some(out);
+                }
+            }
+        }
+    }
+    None
 }

@@ -47,6 +47,14 @@ pages all marked *Do not check spelling*, takes about 2 seconds once, on open.
   އިބްރާހީމް → އިބްރާޙީމް. Everything else follows the Academy's default of
   plain letters (ގާނޫނު, ހައްގު stay correct), and a plain spelling that is a
   dictionary word of its own (ސަފަރު "travel", އަމަލު) is never flagged.
+- The other word-level Dhivehi Academy rules, each with the correct form first:
+  ޘ ޛ ޟ ޡ ޥ ޜ are always written plain (ޛިކުރު → ޒިކުރު; rule 5, where the plain
+  spelling is evidenced, not on a name after a title); the thikijehi book's own
+  plain examples (ޤައުމު → ގައުމު, ޙަޤީޤަތް → ހަގީގަތް; rule 9); ޚ and ޣ are never
+  dropped (ހިޔާލު → ޚިޔާލު; rule 3); official month spellings (ޑިސެމްބަރު →
+  ޑިސެންބަރު); and the particles that always stand apart (އަހަރުވެސް →
+  އަހަރު ވެސް; word division §6(ށ)). Rules that need more than one word or the
+  context (joining split words, register, grammar) are left to a grammar checker.
 - Rare corpus forms that are one slip from a much more common form are
   treated as typos.
 - Suggestions (up to 3) are ranked by an edit distance tuned to the Divehi

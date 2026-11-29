@@ -16,7 +16,7 @@ fn tiny() -> DvSpeller {
     let tsv = ["ބޭނުން\t50000", "ބޭނުންވަނީ\t30000", "ވަނީ\t90000", "ގާނޫނު\t9000", "ގާނޫނަށް\t3000", "މިކަން\t60000", "ކުރުމަށް\t9000", "ސެކްޝަނަށް\t500", "ގޮތް\t9000", "ސިޔާސަތު\t900", "ތަކުގެ\t5"]
         .join("\n");
     let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect();
-    DvSpeller::new(&tsv, &DvData { heads: v(&["ބަނުން", "ގާނޫނު", "ސިޔާސަތު"]), tails: v(&["ުގެ", "ަށް", "ތަކުގެ", "ވަނީ"]), suspects: vec![], required: String::new() })
+    DvSpeller::new(&tsv, &DvData { heads: v(&["ބަނުން", "ގާނޫނު", "ސިޔާސަތު"]), tails: v(&["ުގެ", "ަށް", "ތަކުގެ", "ވަނީ"]), suspects: vec![], required: String::new(), spelling: String::new() })
 }
 
 #[test]
@@ -137,4 +137,36 @@ fn required_thikijehi() {
     for w in ["ގާނޫނު", "ހައްގު", "ސަފަރު", "އަމަލު", "އަލުން", "އަލަށް", "އަލިކޮށް"] {
         assert!(k(w), "{w} should stay accepted");
     }
+}
+
+#[test]
+fn dba_rules() {
+    use dvspell::dv::Rule;
+    let dv = dvspell::shipped();
+    let fix = |w: &str| dv.rule_fix(&u(w)).map(|(f, r)| (s(&f), r));
+    let first = |w: &str| s(&dv.suggest(&u(w), 3)[0]);
+    // Each rule: flagged, correct form first.
+    for (w, want, rule) in [
+        ("ޤައުމު", "ގައުމު", Rule::PlainNamed),          // thikijehi rule 9, named example
+        ("ޤައުމަށް", "ގައުމަށް", Rule::PlainNamed),      // ... inflected (dative)
+        ("ޙަޤީޤަތް", "ހަގީގަތް", Rule::PlainNamed),
+        ("ޛިކުރު", "ޒިކުރު", Rule::AlwaysPlain),          // rule 5
+        ("ޟަރޫރީ", "ޒަރޫރީ", Rule::AlwaysPlain),
+        ("ހިޔާލު", "ޚިޔާލު", Rule::KeepDhivehiSounds),   // rule 3
+        ("ޑިސެމްބަރު", "ޑިސެންބަރު", Rule::MonthName),     // official month names
+        ("ނޮވެމްބަރުގެ", "ނޮވެންބަރުގެ", Rule::MonthName),
+        ("އަހަރުވެސް", "އަހަރު ވެސް", Rule::ParticleApart), // word division §6(ށ)
+        ("ކުރިނަމަވެސް", "ކުރި ނަމަވެސް", Rule::ParticleApart),
+        ("ރަމަޒާން", "ރަމަޟާން", Rule::RequiredDots),     // rules 1, 4, 6, 10
+    ] {
+        assert_eq!(fix(w), Some((want.to_string(), rule)), "{w}");
+        assert!(!dv.known(&u(w)), "{w} should be flagged");
+        assert_eq!(first(w), want, "{w}: first suggestion");
+    }
+    // Not flagged: protected and exception words, Radheef one-word forms, words written plain by default.
+    for w in ["ގައުމު", "ހަގީގަތް", "ޚިޔާލު", "ހަބަރު", "ޚަބަރު", "ޑިސެންބަރު", "މެއި", "އެއްވެސް", "ނަމަވެސް", "ގާނޫނު", "ޤާނޫނު", "ހައްގު", "ޙައްޤު", "ނާޡިމް", "ރަމަޟާން", "އިޝޫ"] {
+        assert_eq!(fix(w), None, "{w} should not break a rule");
+    }
+    // An Arabic name after a title keeps its letters (rule 5 is not applied to it).
+    assert!(spell_issues(&u("ރައީސް ޛާކިރު"), dv, &none).iter().all(|i| dv.rule_fix(&i.word).map(|(_, r)| r) != Some(Rule::AlwaysPlain)));
 }

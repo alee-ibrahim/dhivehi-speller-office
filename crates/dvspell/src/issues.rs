@@ -185,13 +185,18 @@ pub fn spell_issues(text: &[Ch], dv: &DvSpeller, ignore: &dyn Fn(&[Ch]) -> bool)
                     continue;
                 }
                 let nearest = sugg.iter().map(|s| s.distance).fold(f64::INFINITY, f64::min);
-                // A plain spelling of a word the Academy requires dotted is flagged even
-                // after a title or in a loanword shape: the official form is known exactly.
-                let required = dv.required_fix(w).is_some();
-                if !required && titled && nearest > 0.6 {
+                // A Dhivehi Academy rule flag stands even after a title or in a loanword
+                // shape: the correct form is known exactly.
+                let rule = dv.rule_fix(w).map(|(_, r)| r);
+                // After a title comes a name: rule 5 is not applied to it (an Arabic
+                // name keeps its letters); the other rule flags stand.
+                if titled && (rule.is_none() || rule == Some(crate::dv::Rule::AlwaysPlain)) && nearest > 0.6 {
                     continue;
                 }
-                if !required && loanword(w) && well_formed(w) && ((0.45..=0.65).contains(&nearest) || nearest > 0.95) {
+                if titled && rule == Some(crate::dv::Rule::AlwaysPlain) {
+                    continue;
+                }
+                if rule.is_none() && loanword(w) && well_formed(w) && ((0.45..=0.65).contains(&nearest) || nearest > 0.95) {
                     continue;
                 }
                 out.push(Issue { start: ts + ms, len: me - ms, word: w.to_vec(), suggestions: sugg.into_iter().map(|s| s.word).collect() });

@@ -105,7 +105,18 @@ fn main() {
         "check" => {
             let text = u(&args[2..].join(" "));
             for i in spell_issues(&text, dv, &none) {
-                println!("{} @{}: {}", s(&i.word), i.start, i.suggestions.iter().map(|x| s(x)).collect::<Vec<_>>().join(" / "));
+                let rule = dv.rule_fix(&i.word).map(|(_, r)| r.id()).unwrap_or("dictionary");
+                println!("{} @{} [{rule}]: {}", s(&i.word), i.start, i.suggestions.iter().map(|x| s(x)).collect::<Vec<_>>().join(" / "));
+            }
+        }
+        "rules" => {
+            // Which rule (if any) flags each word of a file: `rules <words.txt>` -> counts per rule.
+            let text = std::fs::read_to_string(&args[2]).unwrap();
+            for p in load_fixture(&text) {
+                for i in spell_issues(&p, dv, &none) {
+                    let r = dv.rule_fix(&i.word).map(|(_, r)| r.id()).unwrap_or("dictionary");
+                    println!("{r}\t{}\t{}", s(&i.word), i.suggestions.first().map(|x| s(x)).unwrap_or_default());
+                }
             }
         }
         "dll" => dll_test(&args[2]),
