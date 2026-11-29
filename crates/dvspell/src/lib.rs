@@ -23,6 +23,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 static VOCAB_GZ: &[u8] = include_bytes!("../../../data/thaana-vocab.tsv.gz");
 static DATA_GZ: &[u8] = include_bytes!("../../../data/dv-speller.json.gz");
+/// Words the Dhivehi Academy requires dotted (scripts/build-thikijehi.py, from dhivehi-rules).
+static REQUIRED_TSV: &str = include_str!("../../../data/thikijehi-required.tsv");
 
 fn gunzip(b: &[u8]) -> String {
     let mut s = String::new();
@@ -34,13 +36,17 @@ fn gunzip(b: &[u8]) -> String {
 pub fn parse_data(json: &str) -> DvData {
     let v: serde_json::Value = serde_json::from_str(json).expect("dv-speller.json");
     let arr = |k: &str| -> Vec<String> { v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
-    DvData { heads: arr("heads"), tails: arr("tails"), suspects: arr("suspects") }
+    DvData { heads: arr("heads"), tails: arr("tails"), suspects: arr("suspects"), required: String::new() }
 }
 
 /// The speller over the embedded data (built once, ~0.3 s).
 pub fn shipped() -> &'static DvSpeller {
     static S: OnceLock<DvSpeller> = OnceLock::new();
-    S.get_or_init(|| DvSpeller::new(&gunzip(VOCAB_GZ), &parse_data(&gunzip(DATA_GZ))))
+    S.get_or_init(|| {
+        let mut data = parse_data(&gunzip(DATA_GZ));
+        data.required = REQUIRED_TSV.to_string();
+        DvSpeller::new(&gunzip(VOCAB_GZ), &data)
+    })
 }
 
 /// The engine Word talks to: the speller, the person's own words, and caches.

@@ -40,6 +40,13 @@ pages all marked *Do not check spelling*, takes about 2 seconds once, on open.
   itself a slip of a common word (ޤާނުނު) is flagged, and so is a partly dotted
   spelling (ހައްޤު, ޙައްގު) when a consistently dotted one is far more common;
   both the plain and the dotted spelling are suggested.
+- Words the Dhivehi Academy requires to keep their dotted letters (2024 rules:
+  Hijri months, Arabic titles, religious terms, Arabic names in official text;
+  `data/thikijehi-required.tsv`, built from dhivehi-rules) are flagged when
+  written plain, with the official form first: ރަމަޒާން → ރަމަޟާން,
+  އިބްރާހީމް → އިބްރާޙީމް. Everything else follows the Academy's default of
+  plain letters (ގާނޫނު, ހައްގު stay correct), and a plain spelling that is a
+  dictionary word of its own (ސަފަރު "travel", އަމަލު) is never flagged.
 - Rare corpus forms that are one slip from a much more common form are
   treated as typos.
 - Suggestions (up to 3) are ranked by an edit distance tuned to the Divehi

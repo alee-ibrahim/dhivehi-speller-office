@@ -16,7 +16,7 @@ fn tiny() -> DvSpeller {
     let tsv = ["ބޭނުން\t50000", "ބޭނުންވަނީ\t30000", "ވަނީ\t90000", "ގާނޫނު\t9000", "ގާނޫނަށް\t3000", "މިކަން\t60000", "ކުރުމަށް\t9000", "ސެކްޝަނަށް\t500", "ގޮތް\t9000", "ސިޔާސަތު\t900", "ތަކުގެ\t5"]
         .join("\n");
     let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect();
-    DvSpeller::new(&tsv, &DvData { heads: v(&["ބަނުން", "ގާނޫނު", "ސިޔާސަތު"]), tails: v(&["ުގެ", "ަށް", "ތަކުގެ", "ވަނީ"]), suspects: vec![] })
+    DvSpeller::new(&tsv, &DvData { heads: v(&["ބަނުން", "ގާނޫނު", "ސިޔާސަތު"]), tails: v(&["ުގެ", "ަށް", "ތަކުގެ", "ވަނީ"]), suspects: vec![], required: String::new() })
 }
 
 #[test]
@@ -116,4 +116,25 @@ fn thikijehi() {
     }
     // A plain typo of a dotted word gets a correct spelling.
     assert!(!k("ފުރުސަތ") && ["ފުރުސަތު", "ފުރުޞަތު"].contains(&first("ފުރުސަތ").as_str()));
+}
+
+#[test]
+fn required_thikijehi() {
+    let dv = dvspell::shipped();
+    let k = |w: &str| dv.known(&u(w));
+    let first = |w: &str| s(&dv.suggest(&u(w), 3)[0]);
+    // Plain spellings of words the Academy requires dotted: flagged, official form first.
+    for (plain, dotted) in [("ރަމަޒާން", "ރަމަޟާން"), ("މުހައްރަމް", "މުޙައްރަމް"), ("އިބްރާހީމް", "އިބްރާޙީމް"), ("ރަމަޒާނުގެ", "ރަމަޟާނުގެ")] {
+        assert!(!k(plain), "{plain} should be flagged");
+        assert_eq!(first(plain), dotted, "{plain}");
+    }
+    assert_eq!(spell_issues(&u("ރައީސް އިބްރާހީމް"), dv, &none).len(), 1, "flagged even after a title");
+    // The official forms are accepted.
+    for w in ["ރަމަޟާން", "މުޙައްރަމް", "އިބްރާޙީމް", "ޞަފަރު"] {
+        assert!(k(w), "{w} should be accepted");
+    }
+    // Never flagged: plain words the Academy writes plain, and plain words that are other words.
+    for w in ["ގާނޫނު", "ހައްގު", "ސަފަރު", "އަމަލު", "އަލުން", "އަލަށް", "އަލިކޮށް"] {
+        assert!(k(w), "{w} should stay accepted");
+    }
 }

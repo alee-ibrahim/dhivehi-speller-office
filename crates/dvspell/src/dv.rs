@@ -9,7 +9,10 @@
 //! slip from a very common form is that form mistyped. Suggestions come from an
 //! index keyed by consonant skeleton, ranked by a Thaana keyboard-aware edit
 //! distance, then frequency. Ported from the author's TypeScript speller, with
-//! identical decisions and suggestion order.
+//! identical decisions and suggestion order, plus one rule of its own: plain
+//! spellings of the words the Dhivehi Academy requires dotted (Hijri months,
+//! Arabic titles, religious terms, protected Arabic names) are flagged with the
+//! official dotted form first (`required_fix`, data/thikijehi-required.tsv).
 
 use crate::thaana::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -54,6 +57,8 @@ pub struct DvData {
     pub heads: Vec<String>,
     pub tails: Vec<String>,
     pub suspects: Vec<String>,
+    /// `<dotted word> TAB <category>` lines (data/thikijehi-required.tsv); empty = no required-thikijehi check.
+    pub required: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +83,8 @@ pub struct DvSpeller {
     /// Plain spelling -> corpus forms with dotted letters that fold to it.
     by_fold: FxHashMap<Word, Vec<u32>>,
     dotted_forms: Vec<Word>,
+    /// Plain spelling -> the dotted spelling the Academy requires.
+    required: FxHashMap<Word, Word>,
     prefixes: Vec<Vec<Ch>>,
     clitics: Vec<Vec<Ch>>,
     cache: Mutex<FxHashMap<Word, bool>>,
@@ -204,6 +211,25 @@ impl DvSpeller {
                 dotted_forms.push(w.clone());
             }
         }
+        // Words the Academy requires dotted: plain spelling -> official spelling.
+        // A plain spelling that is a Radheef headword in its own right (ސަފަރު
+        // "travel" for the month ޞަފަރު) is a different word and is never flagged,
+        // and neither are the meaning pairs (ޢަމަލު / އަމަލު).
+        let raw_heads: FxHashSet<Word> = data.heads.iter().map(|h| u(h).into()).collect();
+        let mut required: FxHashMap<Word, Word> = FxHashMap::default();
+        for line in data.required.lines() {
+            let mut cols = line.split('\t');
+            let (Some(word), cat) = (cols.next(), cols.next().unwrap_or("")) else { continue };
+            if word.is_empty() || cat == "meaning-pair" {
+                continue;
+            }
+            let dotted: Word = u(word).into();
+            let plain: Word = fold_dotted(&dotted).into();
+            if plain == dotted || raw_heads.contains(&plain) {
+                continue;
+            }
+            required.entry(plain).or_insert(dotted);
+        }
         let mut allow = FxHashSet::default();
         for a in DV_ALLOW {
             allow.insert(u(a).into_boxed_slice());
@@ -223,6 +249,7 @@ impl DvSpeller {
             allow,
             by_fold,
             dotted_forms,
+            required,
             prefixes: PREFIXES.iter().map(|p| u(p)).collect(),
             clitics: CLITICS.iter().map(|p| u(p)).collect(),
             cache: Mutex::new(FxHashMap::default()),
@@ -437,6 +464,9 @@ impl DvSpeller {
             let f = fold_dotted(w);
             v = f != w && !self.mixed_dots(w) && self.plain_known(&f) && !self.rare_near_common(&f);
         }
+        if v && self.required_fix(w).is_some() {
+            v = false;
+        }
         if let Ok(mut c) = self.cache.lock() {
             if c.len() > 200_000 {
                 c.clear();
@@ -485,7 +515,80 @@ impl DvSpeller {
         }
         // Stable sort by score, like Array.prototype.sort with (a, b) => a - b.
         scored.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-        scored.into_iter().take(n).map(|(id, _, d)| Scored { word: self.cands[id as usize].to_vec(), distance: d }).collect()
+        let mut out: Vec<Scored> = Vec::with_capacity(n);
+        // A plain spelling of a word the Academy requires dotted: the official form comes first.
+        if let Some(d) = self.required_fix(w) {
+            let dist = thaana_distance(w, &d, f64::INFINITY);
+            out.push(Scored { word: d, distance: dist });
+        }
+        for (id, _, d) in scored {
+            if out.len() >= n {
+                break;
+            }
+            let word = self.cands[id as usize].to_vec();
+            if out.iter().any(|s| s.word == word) || self.required_fix(&word).is_some() {
+                continue;
+            }
+            out.push(Scored { word, distance: d });
+        }
+        out
+    }
+
+    /// The official dotted spelling when `w` is a plain spelling (possibly
+    /// inflected) of a word the Dhivehi Academy requires to keep its dots
+    /// (Hijri months, Arabic titles, religious terms, protected Arabic names):
+    /// ރަމަޒާން -> ރަމަޟާން, ރަމަޒާނުގެ -> ރަމަޟާނުގެ.
+    pub fn required_fix(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        if self.required.is_empty() || skeleton_len(w) < 2 {
+            return None;
+        }
+        if let Some(d) = self.required.get(w) {
+            return Some(d.to_vec());
+        }
+        // An inflected plain form is taken for the protected word when it is rare,
+        // or when the dotted form is in use and the plain one is not far more
+        // common; otherwise it is a word of its own (އަލުން "again" is not
+        // ޢަލުން, from the name ޢަލި).
+        let d = self.required_fix_raw(w)?;
+        let (cw, cd) = (self.count(w), self.count(&d));
+        if cw >= 20 && (cd < 5 || cw >= 20 * cd) {
+            return None;
+        }
+        Some(d)
+    }
+
+    fn required_fix_raw(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        if let Some(d) = self.required.get(w) {
+            return Some(d.to_vec());
+        }
+        for i in 2..w.len() {
+            let (p, rest) = (&w[..i], &w[i..]);
+            if !(self.tails.contains(rest) || self.clitics.iter().any(|c| c.as_slice() == rest)) {
+                continue;
+            }
+            if is_cons(rest[0]) {
+                // whole word + a suffix that starts with a letter
+                if let Some(d) = self.required.get(p) {
+                    if is_mark(last(p)) {
+                        let mut out = d.to_vec();
+                        out.extend_from_slice(rest);
+                        return Some(out);
+                    }
+                }
+            } else {
+                // the final ު or sukun gives way to a suffix that starts with a sign
+                for m in [0x07AA, SUKUN] {
+                    let mut base = p.to_vec();
+                    base.push(m);
+                    if let Some(d) = self.required.get(base.as_slice()) {
+                        let mut out = d[..d.len() - 1].to_vec();
+                        out.extend_from_slice(rest);
+                        return Some(out);
+                    }
+                }
+            }
+        }
+        None
     }
     pub fn suggest(&self, w: &[Ch], n: usize) -> Vec<Vec<Ch>> {
         self.suggest_scored(w, n).into_iter().map(|s| s.word).collect()

@@ -1,10 +1,11 @@
 # Bundled data: provenance and licence
 
-Both files are word lists. No running text, definitions or documents are included.
+All three files are word lists. No running text, definitions or documents are included.
 
 | File | Contents | Derived from |
 |---|---|---|
 | `thaana-vocab.tsv.gz` | 497,044 Thaana word forms with corpus counts (forms seen at least 5 times), filtered to well-formed Thaana | `lexicon/corpus_vocab.tsv` of [dhivehi-rules](https://github.com/alee-ibrahim/dhivehi-rules) |
+| `thikijehi-required.tsv` | 343 words the Dhivehi Academy requires to keep their dotted letters, with a category (hijri-month, title, religious, name, meaning-pair) | `rules/dba_thikijehi_rules.json`, `rules/calendar.json` and `rules/protected_names.json` of dhivehi-rules, via `scripts/build-thikijehi.py` |
 | `dv-speller.json.gz` | `heads`: 36,626 dictionary headwords; `tails`: 533 suffix chains, each seen after at least 50 different headwords in the corpus; `suspects`: 19,145 rare corpus forms one cheap edit from a form 40-600x as common (treated as typos) | `lexicon/radheef_headwords.txt` (headwords of ދިވެހިބަހުގެ ރަދީފު, the Dhivehi Academy dictionary; see that repository's `lexicon/PROVENANCE.md`) and `lexicon/corpus_vocab.tsv` of dhivehi-rules |
 
 dhivehi-rules is released under the MIT License:

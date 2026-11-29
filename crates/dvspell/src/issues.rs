@@ -185,10 +185,13 @@ pub fn spell_issues(text: &[Ch], dv: &DvSpeller, ignore: &dyn Fn(&[Ch]) -> bool)
                     continue;
                 }
                 let nearest = sugg.iter().map(|s| s.distance).fold(f64::INFINITY, f64::min);
-                if titled && nearest > 0.6 {
+                // A plain spelling of a word the Academy requires dotted is flagged even
+                // after a title or in a loanword shape: the official form is known exactly.
+                let required = dv.required_fix(w).is_some();
+                if !required && titled && nearest > 0.6 {
                     continue;
                 }
-                if loanword(w) && well_formed(w) && ((0.45..=0.65).contains(&nearest) || nearest > 0.95) {
+                if !required && loanword(w) && well_formed(w) && ((0.45..=0.65).contains(&nearest) || nearest > 0.95) {
                     continue;
                 }
                 out.push(Issue { start: ts + ms, len: me - ms, word: w.to_vec(), suggestions: sugg.into_iter().map(|s| s.word).collect() });
