@@ -48,15 +48,25 @@ Dhivehi checking from it:
 | App | Status |
 |---|---|
 | Microsoft Edge | works (red underlines and suggestions in text fields, with Dhivehi in Edge's spellcheck languages) |
+| Google Chrome | works the same way: on Windows, Chrome checks a language it has no Hunspell dictionary for with the Windows spellchecker |
 | Apps built on WebView2 (new Teams, new Outlook) | same engine as Edge; expected to work, not yet verified |
 | Notepad, RichEdit and XAML text boxes with spell checking on | use the same Windows API; not yet verified |
-| Google Chrome | uses its own Hunspell dictionaries by default; not covered |
 | Word | not affected (uses its own speller interface, `dvspell64.dll`) |
 
 The installer registers it machine-wide (`HKLM`); the per-user install
 registers it for the current user (`HKCU`) and gives "ALL APPLICATION
 PACKAGES" read access to the folder, because Windows runs spell checker
 providers in a sandboxed host process (`MsSpellCheckingHost.exe`).
+
+Edge and Chrome only check Dhivehi when it is one of their spellcheck
+languages. The machine installer turns that on for every user with the
+browsers' `SpellcheckEnabled` and `SpellcheckLanguage` (`dv`) policies
+(`browser-policy.ps1`; `install.ps1 -NoBrowserPolicy` skips it). The language
+policy adds Dhivehi to the user's own spellcheck languages; existing policies
+are merged, and the uninstaller removes only what the installer added. Where
+Group Policy manages these settings, add `dv` to the GPO's "Enable specific
+spellcheck languages" list instead. With the per-user install, turn Dhivehi on
+in the browser's language settings.
 
 ## What it checks
 

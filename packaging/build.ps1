@@ -9,6 +9,7 @@
      dv-MV.lex                 organisation word list (LEX64)
      dvspell-register.exe      per-user registration (Active Setup stub)
      install.ps1, uninstall.ps1, licences
+     browser-policy.ps1        Edge/Chrome policies that turn on Divehi spell checking (run by install.ps1)
 
    dist\DhivehiSpeller-bridge\ fallback: Tino Didriksen's bridge + our helper exe
      office32.dll, office64.dll   NOT built here and never committed: downloaded by
@@ -26,7 +27,7 @@ try {
   $dist = Join-Path $root 'dist'
   Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
   $licences = "$root\LICENSE", "$root\data\NOTICE.md"
-  $scripts = "$PSScriptRoot\install.ps1", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\install-user.ps1", "$PSScriptRoot\uninstall-user.ps1"
+  $scripts = "$PSScriptRoot\install.ps1", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\browser-policy.ps1", "$PSScriptRoot\install-user.ps1", "$PSScriptRoot\uninstall-user.ps1"
 
   $a = (New-Item -ItemType Directory -Force (Join-Path $dist 'DhivehiSpeller')).FullName
   Copy-Item "$rel\dvspell64.dll", "$rel\dvspell_addin.dll", "$rel\dvspell_winspell.dll", "$rel\dvspell-register.exe", "$PSScriptRoot\dv-MV.lex" $a
