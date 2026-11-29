@@ -1,11 +1,20 @@
 # dhivehi-speller-word
 
-Dhivehi (Thaana) spell-checking inside Microsoft Word for Windows: red
+Dhivehi (Thaana) spell-checking in Microsoft Office for Windows: red
 squiggles as you type, right-click suggestions, F7, Ignore All and Add to
 Dictionary, for text tagged **Divehi** (`dv-MV`, LCID 1125).
 
 It is a native Office speller DLL (`dvspell64.dll`) with the dictionary built
-in. No add-in, no cloud service, no runtime to install.
+in. No cloud service, no runtime to install. Office shares spellers across its
+apps, so the same install works in:
+
+- **Word**: as you type, right-click, F7.
+- **PowerPoint** and **Outlook** (Outlook uses Word's editor): as you type and right-click.
+- **Excel**: Review → Spelling (F7) only; Excel has no as-you-type checking for any language.
+
+The optional add-in described below (fixing *Do not check spelling* marks and
+language tags) runs in Word only. It isn't system-wide: browsers, Teams and other Windows
+apps use the separate Windows spell checker.
 
 > Unofficial. Not affiliated with, endorsed by or supported by Microsoft.
 > The speller interface was implemented from public sources only; see
