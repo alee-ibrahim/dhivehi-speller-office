@@ -733,7 +733,47 @@ impl DvSpeller {
         if let Some(s) = self.sukun_as_ubufili(w) {
             return Some((s, Rule::SukunAsUbufili));
         }
+        if let Some(p) = self.plain_standard(w) {
+            return Some((p, Rule::PlainStandard));
+        }
         None
+    }
+
+    /// Thikijehi rule 9: where Radheef gives a word plain, the plain spelling is
+    /// standard. A dotted spelling (ޢަދަދު, ޢަދަދުތައް) is flagged, plain first
+    /// (އަދަދު, އަދަދުތައް), when its plain fold is a Radheef headword (or a
+    /// headword plus an ending), the word is not one the rules keep dotted
+    /// (names, months, titles, religious terms, meaning pairs), and the plain
+    /// spelling is in use MIXED_DOTS_RATIO times as often as the dotted one. Both
+    /// spellings in common use (ޤާނޫނު / ގާނޫނު, ޙައްޤު / ހައްގު, ޝަރީޢަތް /
+    /// ޝަރީއަތް) stay accepted. ޚ and ޣ never fold (rule 3).
+    fn plain_standard(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        if self.spelling_off() {
+            return None;
+        }
+        let plain = fold_dotted(w);
+        if plain == w || self.is_protected(w) || self.allow.contains(w) {
+            return None;
+        }
+        // The word itself, or the base the ending comes off (stems_of keeps
+        // positions, so the i-th stem of w folds to the i-th stem of plain).
+        let base = if self.raw_heads.contains(plain.as_slice()) {
+            None
+        } else {
+            let (sp, sw) = (stems_of(&plain), stems_of(w));
+            Some(sp.iter().zip(sw).find(|(p, _)| self.raw_heads.contains(p.as_slice())).map(|(p, d)| (p.clone(), d))?)
+        };
+        let ratio_ok = |cp: u32, cw: u32| cp >= MIN_COUNT && cp >= MIXED_DOTS_RATIO * cw.max(1);
+        let (cp, cw) = (self.count(&plain), self.count(w));
+        let ok = if cp >= MIN_COUNT || cw >= MIN_COUNT {
+            ratio_ok(cp, cw)
+        } else if let Some((bp, bw)) = &base {
+            // A rare inflection: decide on the base word's spellings.
+            ratio_ok(self.count(bp), self.count(bw))
+        } else {
+            false
+        };
+        ok.then_some(plain)
     }
 
     /// Word division 2024 §5(ށ): each number word is written apart. Only a count
@@ -862,6 +902,8 @@ pub enum Rule {
     NumberApart,
     /// Thikijehi rule 11: ު, not a sukun, on ޢ / ޣ inside an Arabic word (މަޢުލޫމާތު).
     SukunAsUbufili,
+    /// Thikijehi rule 9: plain where Radheef gives the word plain and the plain spelling is far more common (އަދަދު, not ޢަދަދު).
+    PlainStandard,
 }
 
 impl Rule {
@@ -875,6 +917,7 @@ impl Rule {
             Rule::ParticleApart => "division-6sh-particle-apart",
             Rule::NumberApart => "division-5sh-number-apart",
             Rule::SukunAsUbufili => "thikijehi-11-ubufili",
+            Rule::PlainStandard => "thikijehi-9-plain-standard",
         }
     }
 }

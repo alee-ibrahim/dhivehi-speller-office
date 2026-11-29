@@ -188,12 +188,13 @@ pub fn spell_issues(text: &[Ch], dv: &DvSpeller, ignore: &dyn Fn(&[Ch]) -> bool)
                 // A Dhivehi Academy rule flag stands even after a title or in a loanword
                 // shape: the correct form is known exactly.
                 let rule = dv.rule_fix(w).map(|(_, r)| r);
-                // After a title comes a name: rule 5 is not applied to it (an Arabic
-                // name keeps its letters); the other rule flags stand.
-                if titled && (rule.is_none() || rule == Some(crate::dv::Rule::AlwaysPlain)) && nearest > 0.6 {
+                // After a title comes a name: rules 5 and 9 (plain letters) are not
+                // applied to it (an Arabic name keeps its letters); the other rule flags stand.
+                let plain_rule = matches!(rule, Some(crate::dv::Rule::AlwaysPlain | crate::dv::Rule::PlainStandard));
+                if titled && (rule.is_none() || plain_rule) && nearest > 0.6 {
                     continue;
                 }
-                if titled && rule == Some(crate::dv::Rule::AlwaysPlain) {
+                if titled && plain_rule {
                     continue;
                 }
                 if rule.is_none() && loanword(w) && well_formed(w) && ((0.45..=0.65).contains(&nearest) || nearest > 0.95) {

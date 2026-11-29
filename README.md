@@ -113,7 +113,11 @@ language of a Windows spell checking app, Latin words are underlined.
   ޑިވިޝަން, but ޓެލެވިޜަން → ޓެލެވިޒަން as the book writes it; rule 5, with the
   book's own pairs such as ޥަހުމް → ވަހުމު; where the plain spelling is evidenced,
   not on a name after a title); the thikijehi book's own plain examples (ޤައުމު →
-  ގައުމު, ޙަޤީޤަތް → ހަގީގަތް; rule 9); ޚ and ޣ are never dropped (ހިޔާލު → ޚިޔާލު;
+  ގައުމު, ޙަޤީޤަތް → ހަގީގަތް; rule 9), and, by the same rule, any dotted
+  spelling whose plain form Radheef lists (as a word or a word plus an ending)
+  and which the corpus writes plain at least five times as often (ޢަދަދު →
+  އަދަދު, ޢަދަދުތައް → އަދަދުތައް; spellings in common use both ways, such as
+  ޤާނޫނު, ޙައްޤު and ޝަރީޢަތް, stay correct); ޚ and ޣ are never dropped (ހިޔާލު → ޚިޔާލު;
   rule 3); ު rather than a sukun on ޢ / ޣ (މަޢްލޫމާތު → މަޢުލޫމާތު; rule 11, where
   that spelling is in use); official month spellings (ޑިސެމްބަރު → ޑިސެންބަރު); the
   particles that always stand apart, ވެސް, ނަމަވެސް, ނަމަ, ފަދަ, ޓަކައި, ފިޔަވައި,

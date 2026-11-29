@@ -104,7 +104,7 @@ fn thikijehi() {
     let k = |w: &str| dv.known(&u(w));
     let first = |w: &str| s(&dv.suggest(&u(w), 3)[0]);
     // Correct dotted and plain spellings stay accepted.
-    for w in ["ޤާނޫނު", "ގާނޫނު", "ޙައްޤު", "ހައްގު", "މަޖްލިސް", "މަޢުލޫމާތު", "މައުލޫމާތު", "ޝަޢުޤުވެރިކަން", "ޚަބަރު", "ފުރުޞަތު", "ޤާނޫނުތަކާއި", "އިޞްލާޙު", "އިސްލާހު"] {
+    for w in ["ޤާނޫނު", "ގާނޫނު", "ޙައްޤު", "ހައްގު", "މަޖްލިސް", "މަޢުލޫމާތު", "މައުލޫމާތު", "ޚަބަރު", "ފުރުޞަތު", "ޤާނޫނުތަކާއި", "އިޞްލާޙު", "އިސްލާހު"] {
         assert!(k(w), "{w} should be accepted");
     }
     // A misspelt dotted word is not accepted through a misspelt plain one; the dotted form comes first.
@@ -185,6 +185,12 @@ fn dba_rules() {
         ("ދެހާސްވަނަ", "ދެ ހާސްވަނަ", Rule::NumberApart),
         ("ފަސްސަތޭކަ", "ފަސް ސަތޭކަ", Rule::NumberApart),
         ("ހަތަރުލައްކަ", "ހަތަރު ލައްކަ", Rule::NumberApart),
+        // rule 9: plain where Radheef gives the word plain and the plain spelling is far more common
+        ("ޢަދަދު", "އަދަދު", Rule::PlainStandard),
+        ("ޢަދަދުތައް", "އަދަދުތައް", Rule::PlainStandard),
+        ("ޢަދަދަށް", "އަދަދަށް", Rule::PlainStandard),
+        ("ޢާންމު", "އާންމު", Rule::PlainStandard),
+        ("ޝަޢުޤުވެރިކަން", "ޝައުގުވެރިކަން", Rule::PlainStandard),
     ] {
         assert_eq!(fix(w), Some((want.to_string(), rule)), "{w}");
         assert!(!dv.known(&u(w)), "{w} should be flagged");
@@ -195,9 +201,12 @@ fn dba_rules() {
         // new in 2024: single-word numbers stay whole; Radheef one-word forms; rule 8's two words;
         // އެކު only after the comitative; a sukun headword; ޝ and ޒ spellings as the book writes them
         "ދުވިސައްތަ", "ހާހާ", "ފަސްދޮޅަސް", "ހަތްދިހަ", "ހާސް", "ސަތޭކަ", "އެހެންނަމަވެސް", "އަދިވެސް", "ނުވަތަ", "އެކަމަކު", "ނަމަ",
-        "ވަސީލަތް", "ވަޞީލަތް", "ވަޢްޟު", "ޑިވިޝަން", "ޓެލެވިޒަން", "މަޢުލޫމާތު"] {
+        "ވަސީލަތް", "ވަޞީލަތް", "ވަޢްޟު", "ޑިވިޝަން", "ޓެލެވިޒަން", "މަޢުލޫމާތު",
+        // rule 9 only where the plain spelling is far more common: both spellings in common use stay
+        "ޝަރީޢަތް", "ޝަރީއަތް", "ޤާނޫނުތަކާއި", "ފުރުޞަތު", "އަދަދު", "އަދަދުތައް"] {
         assert_eq!(fix(w), None, "{w} should not break a rule");
     }
     // An Arabic name after a title keeps its letters (rule 5 is not applied to it).
+    assert!(spell_issues(&u("ޢަދަދު"), dv, &none).len() == 1, "ޢަދަދު flagged in text");
     assert!(spell_issues(&u("ރައީސް ޛާކިރު"), dv, &none).iter().all(|i| dv.rule_fix(&i.word).map(|(_, r)| r) != Some(Rule::AlwaysPlain)));
 }
