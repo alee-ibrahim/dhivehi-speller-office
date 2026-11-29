@@ -39,6 +39,25 @@ On every document Word opens or creates it:
 It takes a few milliseconds on a normal document; the worst case seen, 114
 pages all marked *Do not check spelling*, takes about 2 seconds once, on open.
 
+## Outside Word: the Windows spellchecker
+
+`dvspell_winspell.dll` is a Windows Spell Checking API provider for Divehi
+(dv-MV, dv), with the same engine. Apps that use the Windows spellchecker get
+Dhivehi checking from it:
+
+| App | Status |
+|---|---|
+| Microsoft Edge | works (red underlines and suggestions in text fields, with Dhivehi in Edge's spellcheck languages) |
+| Apps built on WebView2 (new Teams, new Outlook) | same engine as Edge; expected to work, not yet verified |
+| Notepad, RichEdit and XAML text boxes with spell checking on | use the same Windows API; not yet verified |
+| Google Chrome | uses its own Hunspell dictionaries by default; not covered |
+| Word | not affected (uses its own speller interface, `dvspell64.dll`) |
+
+The installer registers it machine-wide (`HKLM`); the per-user install
+registers it for the current user (`HKCU`) and gives "ALL APPLICATION
+PACKAGES" read access to the folder, because Windows runs spell checker
+providers in a sandboxed host process (`MsSpellCheckingHost.exe`).
+
 ## What it checks
 
 - A word is accepted when it is a corpus form, a Radheef headword, a
@@ -148,6 +167,7 @@ security allow them.
 | `crates/dvspell` | the engine (Thaana distance, rules, suggestions), data embedded |
 | `crates/dvspell-office` | `dvspell64.dll`, the Office speller |
 | `crates/dvspell-register` | `dvspell-register.exe`: per-user registration (speller + add-in); `--remove`, `--status` |
+| `crates/dvspell-winspell` | `dvspell_winspell.dll`, the Windows Spell Checking API provider (hand-declared COM, no dependencies) |
 | `crates/dvspell-addin` | `dvspell_addin.dll`, the Word add-in (IDTExtensibility2 + Word application events, hand-declared COM, no dependencies) |
 | `crates/dv-speller` | `dv-speller.exe`: backend for Tino Didriksen's office speller bridge (below) |
 | `crates/dvspell-tool` | accuracy report on your own text (`eval`), benchmark, direct DLL test |

@@ -1,0 +1,13 @@
+[package]
+name = "dvspell-winspell"
+description = "Windows Spell Checking API provider for Divehi (dv-MV)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "dvspell_winspell"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dvspell.workspace = true

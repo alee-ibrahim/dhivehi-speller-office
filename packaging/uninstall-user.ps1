@@ -7,6 +7,16 @@
 param([string]$Target = (Join-Path $env:LOCALAPPDATA 'Programs\DhivehiSpeller'))
 $reg = Join-Path $Target 'dvspell-register.exe'
 if (Test-Path $reg) { & $reg --remove }
+# Windows spell checker provider: only when it points into the install folder.
+function Unregister-DvWinSpell([string]$Hive, [string]$Folder) {
+  $c = "$($Hive):\SOFTWARE\Classes\CLSID\{1293F93D-24AA-416C-AA0F-061234751878}"
+  $p = (Get-ItemProperty "$c\InprocServer32" -ErrorAction SilentlyContinue).'(default)'
+  if ($p -and $p.ToLower().Contains($Folder.ToLower())) {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $c, "$($Hive):\SOFTWARE\Microsoft\Spelling\Spellers\DhivehiSpeller"
+    "removed the Windows spell checker registration ($Hive)"
+  }
+}
+Unregister-DvWinSpell 'HKCU' $Target
 Set-Location $env:TEMP
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Target
 if (Test-Path $Target) { Write-Warning "$Target is in use: close Word and run this again." } else { "removed $Target" }

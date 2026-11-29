@@ -5,6 +5,7 @@
    dist\DhivehiSpeller\        our own in-process speller (default)
      dvspell64.dll             Office speller DLL (CSAPI); engine + data built in
      dvspell_addin.dll         Word COM add-in (native): re-enables checking on Thaana marked Do not check spelling
+     dvspell_winspell.dll      Windows spell checker provider (Spell Checking API) for dv-MV
      dv-MV.lex                 organisation word list (LEX64)
      dvspell-register.exe      per-user registration (Active Setup stub)
      install.ps1, uninstall.ps1, licences
@@ -28,7 +29,7 @@ try {
   $scripts = "$PSScriptRoot\install.ps1", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\install-user.ps1", "$PSScriptRoot\uninstall-user.ps1"
 
   $a = (New-Item -ItemType Directory -Force (Join-Path $dist 'DhivehiSpeller')).FullName
-  Copy-Item "$rel\dvspell64.dll", "$rel\dvspell_addin.dll", "$rel\dvspell-register.exe", "$PSScriptRoot\dv-MV.lex" $a
+  Copy-Item "$rel\dvspell64.dll", "$rel\dvspell_addin.dll", "$rel\dvspell_winspell.dll", "$rel\dvspell-register.exe", "$PSScriptRoot\dv-MV.lex" $a
   Copy-Item ($scripts + $licences) $a
 
   $b = (New-Item -ItemType Directory -Force (Join-Path $dist 'DhivehiSpeller-bridge')).FullName

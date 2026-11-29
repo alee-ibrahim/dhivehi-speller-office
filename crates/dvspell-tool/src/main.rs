@@ -13,6 +13,8 @@ use serde_json::json;
 use std::io::Write;
 use std::time::Instant;
 
+mod winspell;
+
 fn s(w: &[u16]) -> String {
     String::from_utf16_lossy(w)
 }
@@ -120,6 +122,10 @@ fn main() {
             }
         }
         "dll" => dll_test(&args[2]),
+        // Through the Windows Spell Checking API (what apps use): `winspell [text]`.
+        "winspell" => winspell::run(&args[2..].join(" ")),
+        // Our provider DLL directly, no registration: `winspell-direct <dll> [text]`.
+        "winspell-direct" => winspell::direct(&args[2], &args[3..].join(" ")),
         _ => eprintln!("usage: dvspell-tool eval|words|para|bench|check ..."),
     }
 }

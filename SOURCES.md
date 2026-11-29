@@ -54,6 +54,14 @@ Word 16.0.20625 (Microsoft 365 Click-to-Run, x64), 2026-11-28, trace of one test
 | `IUnknown`, `IDispatch`, `IClassFactory`, `IConnectionPointContainer`, `IConnectionPoint`, `VARIANT`, `DISPPARAMS` layouts | the public Windows SDK documentation |
 | Word object model calls (Document.Saved / ReadOnly / ProtectionType / TrackRevisions / ShowSpellingErrors / StoryRanges, Range.NoProofing / LanguageIDOther / Duplicate / SetRange, Application.UndoRecord / ScreenUpdating) | Microsoft Learn, Word VBA object model reference |
 
+## Windows spell checker provider (`crates/dvspell-winspell`)
+
+| Item | Source |
+|---|---|
+| `ISpellCheckProviderFactory`, `ISpellCheckProvider`, `IComprehensiveSpellCheckProvider`, `ISpellingError`, `IEnumSpellingError` (IIDs, method order, `CORRECTIVE_ACTION`, `WORDLIST_TYPE`), and the client side `ISpellCheckerFactory` / `ISpellChecker` used by the test harness | the public Windows SDK metadata, as generated into the `windows` crate (`Win32::Globalization`) |
+| Registration (`SOFTWARE\Classes\CLSID\{clsid}` with name, `AppId`, `Version`, `InprocServer32` ThreadingModel Both; `SOFTWARE\Microsoft\Spelling\Spellers\<id>` with `CLSID`; HKLM or HKCU), files readable by ALL APPLICATION PACKAGES | Microsoft Learn, "About the Spell Checking API", and the `currentuser.reg` / `localmachine.reg` files of Microsoft's SpellCheckerProvider sample (Windows-classic-samples) |
+| Out-of-process hosting in `MsSpellCheckingHost.exe` | observed with the provider's own trace (`trace.on`) |
+
 ## Helper exe (`crates/dv-speller`, Tino's bridge protocol)
 
 | Item | Source |

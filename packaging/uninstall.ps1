@@ -51,6 +51,16 @@ Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $loaded 
     & reg.exe unload $tmp | Out-Null
   }
 }
+# Windows spell checker provider: only when it points into the install folder.
+function Unregister-DvWinSpell([string]$Hive, [string]$Folder) {
+  $c = "$($Hive):\SOFTWARE\Classes\CLSID\{1293F93D-24AA-416C-AA0F-061234751878}"
+  $p = (Get-ItemProperty "$c\InprocServer32" -ErrorAction SilentlyContinue).'(default)'
+  if ($p -and $p.ToLower().Contains($Folder.ToLower())) {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $c, "$($Hive):\SOFTWARE\Microsoft\Spelling\Spellers\DhivehiSpeller"
+    "removed the Windows spell checker registration ($Hive)"
+  }
+}
+Unregister-DvWinSpell 'HKLM' $Target
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\$Guid"
 $mcb = (Get-ItemProperty 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}\InprocServer32' -ErrorAction SilentlyContinue).'(default)'
 if ($mcb -and ($mcb -replace '/', '\').ToLower().Contains($tgt)) {

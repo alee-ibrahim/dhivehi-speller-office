@@ -26,6 +26,22 @@ if (Test-Path $addin) {
   New-Item -Force -Path 'HKLM:\SOFTWARE\Classes\DhivehiSpeller.Connect' -Value 'DhivehiSpeller.Connect' | Out-Null
   New-Item -Force -Path 'HKLM:\SOFTWARE\Classes\DhivehiSpeller.Connect\CLSID' -Value '{5870369D-956F-4F74-AE69-41A1EA61F28A}' | Out-Null
 }
+# Windows spell checker provider (dvspell_winspell.dll): Divehi in apps that use the
+# Windows spellchecker (Edge, WebView2 apps). Registered as the Spell Checking API
+# documentation describes; HIVE is HKLM (all users) or HKCU (this user).
+function Register-DvWinSpell([string]$Hive, [string]$Dll) {
+  $clsid = '{1293F93D-24AA-416C-AA0F-061234751878}'
+  $c = "$($Hive):\SOFTWARE\Classes\CLSID\$clsid"
+  New-Item -Force -Path $c -Value 'Dhivehi Speller' | Out-Null
+  Set-ItemProperty $c 'AppId' $clsid
+  New-Item -Force -Path "$c\Version" -Value '1.0' | Out-Null
+  New-Item -Force -Path "$c\InprocServer32" -Value $Dll | Out-Null
+  Set-ItemProperty "$c\InprocServer32" 'ThreadingModel' 'Both'
+  New-Item -Force -Path "$($Hive):\SOFTWARE\Microsoft\Spelling\Spellers\DhivehiSpeller" | Out-Null
+  Set-ItemProperty "$($Hive):\SOFTWARE\Microsoft\Spelling\Spellers\DhivehiSpeller" 'CLSID' $clsid
+}
+$ws = Join-Path $Target 'dvspell_winspell.dll'
+if (Test-Path $ws) { Register-DvWinSpell 'HKLM' $ws }
 $as = "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\$Guid"
 New-Item -Force -Path $as | Out-Null
 Set-ItemProperty $as -Name '(default)' -Value 'Dhivehi Speller'
