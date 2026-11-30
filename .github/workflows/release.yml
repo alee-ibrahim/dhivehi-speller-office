@@ -78,7 +78,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "previous release $prev does not verify" }
           $m = Get-Content prev/manifest.json -Raw | ConvertFrom-Json
           if ((Get-FileHash -Algorithm SHA256 "prev/$($m.zip.name)").Hash.ToLower() -ne $m.zip.sha256) { throw "previous zip checksum" }
-          Write-Host "program files unchanged since $prev: data-only release"
+          Write-Host "program files unchanged since ${prev}, data-only release"
           "zip=prev/$($m.zip.name)" >> $env:GITHUB_OUTPUT
 
       - name: Package and sign
