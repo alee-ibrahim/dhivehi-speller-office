@@ -1,312 +1,99 @@
-# dhivehi-speller-office
+# Dhivehi Speller for Microsoft Office
 
-Dhivehi (Thaana) spell-checking in Microsoft Office for Windows: red
-squiggles as you type, right-click suggestions, F7, Ignore All and Add to
-Dictionary, for text tagged **Divehi** (`dv-MV`, LCID 1125).
+**A free Dhivehi (Thaana) spell checker for Word, PowerPoint and Outlook on Windows.** Red squiggles as you type, suggestions on right-click, and it follows the Dhivehi Academy spelling rules. Everything runs on your PC, with no internet needed.
 
-It is a native Office speller DLL (`dvspell64.dll`) with the dictionary built
-in. No cloud service, no runtime to install. Office shares spellers across its
-apps, so the same install works in:
+![Dhivehi text in Word with red squiggles under misspelled words](docs/img/squiggles.png)
 
-- **Word**: as you type, right-click, F7.
-- **PowerPoint** and **classic Outlook** (it uses Word's editor): as you type and right-click.
-- **Excel**: Review -> Spelling (F7) only; Excel has no as-you-type checking for any language.
+![Right-click menu in Word with Dhivehi suggestions, Add to Dictionary and Ignore All](docs/img/right-click.png)
 
-Browsers (Edge, Chrome) and the new Outlook for Windows are **not supported**.
+## Features
 
-The optional add-in described below (fixing *Do not check spelling* marks and
-language tags) runs in Word only.
+- **Red squiggles as you type**: Word's own underline, in Thaana text.
+- **Right-click suggestions**: up to three, best first. Also *Ignore All* and *Add to Dictionary*.
+- **F7**: check the whole document (**Review > Spelling & Grammar**).
+- **Dhivehi Academy rules**: dotted letters, word division, official month spellings and more. See [docs/RULES.md](docs/RULES.md).
+- **Works offline**: the dictionary is part of the program. Nothing you type leaves your PC.
+- **Fixes "Do not check spelling"**: many Dhivehi documents have this mark, which stops all checking. A small Word add-in clears it on Thaana text.
+- **Updates itself**, with signed updates (see [Updates](#updates)).
 
-> Unofficial. Not affiliated with, endorsed by or supported by Microsoft.
-> The speller interface was implemented from public sources only; see
-> [SOURCES.md](SOURCES.md).
+## Where it works
 
-## Text marked "Do not check spelling"
+| App | Support |
+|---|---|
+| **Word** | Yes: squiggles, right-click, F7 |
+| **PowerPoint** | Yes: squiggles, right-click |
+| **Outlook (classic)** | Yes: squiggles, right-click (it uses Word's editor) |
+| **Excel** | F7 only (Excel has no as-you-type checking for any language) |
+| **New Outlook for Windows** | No. It uses Microsoft's online editor, which has no Dhivehi and does not accept other spell checkers. |
+| **Edge, Chrome, other browsers, Teams** | No. They use their own spell checkers, not Office's. |
 
-Word skips text marked *Do not check spelling* and documents saved with *Hide
-spelling errors*, and many Dhivehi documents carry such marks (often on
-headings, or on everything). The installer therefore also adds a small Word
-add-in (`dvspell_addin.dll`, a native COM DLL with no runtime dependency, in the
-install folder).
-On every document Word opens or creates it:
+## Requirements
 
-- clears *Do not check spelling* on Thaana text only (Latin and other text keep
-  their setting) and tags that text Divehi;
-- turns *Hide spelling errors in this document* back off;
-- keeps the document unmodified: if it had no unsaved changes, Word still
-  sees none, so nothing is written unless the user saves;
-- never creates tracked changes, and skips read-only and protected documents.
-
-It takes a few milliseconds on a normal document; the worst case seen, 114
-pages all marked *Do not check spelling*, takes about 2 seconds once, on open.
-
-## Not supported: browsers, new Outlook, other apps
-
-This is an Office-only speller. Supported: Word, PowerPoint, classic Outlook,
-and Excel (F7). **Edge, Chrome, the new Outlook for Windows (`olk.exe`), Teams
-and other non-Office apps are not supported.** Microsoft Editor, the new
-Outlook's proofing, has no Dhivehi, and Edge/Chrome only check a language this
-way through the Windows spell checking API.
-
-`crates/dvspell-winspell` builds `dvspell_winspell.dll`, an experimental Windows
-Spell Checking API provider with the same engine. It is **off by default**,
-not in the default build folder, and not supported: once any third-party
-provider is registered, Windows starts `MsSpellCheckingHost.exe` for every app
-that opens the Windows spellchecker, Word included, and where the Defender
-attack surface reduction rule "Block all Office applications from creating
-child processes" (`D4F940AB-401B-4EFC-AADC-AD5F3C50688A`) is in block mode that
-causes an "Action blocked" popup (event 1121, `WINWORD.EXE` ->
-`MsSpellCheckingHost.exe`). To try it anyway: `packaginguild.ps1 -WithWinSpell`,
-then `install.ps1 -WithWinSpell` (machine) or `install-user.ps1 -WithWinSpell`
-(user); `-WithBrowserPolicy` additionally sets the Edge/Chrome `SpellcheckEnabled`
-/ `SpellcheckLanguage` (`dv`) policies (`browser-policy.ps1`). The uninstallers
-always remove the provider registration (HKLM/HKCU `Spelling\Spellers`) and, from
-the recorded marker, only the browser policy values the script added.
-
-## What it checks
-
-- A word is accepted when it is a corpus form, a Radheef headword, a
-  headword plus a suffix chain seen in the corpus (with the sukun/fili change
-  and sandhi at the join), two common words written together, a word with
-  މި / އެ / ނު in front or a clitic (ތޯ, އޭ, މެ …) after it, or any of these
-  with dotted letters written plain. A dotted word whose plain spelling is
-  itself a slip of a common word (ޤާނުނު) is flagged, and so is a partly dotted
-  spelling (ހައްޤު, ޙައްގު) when a consistently dotted one is far more common;
-  both the plain and the dotted spelling are suggested.
-- Words the Dhivehi Academy requires to keep their dotted letters (2024 rules:
-  Hijri months, Arabic titles, religious terms, Arabic names in official text;
-  `data/thikijehi-required.tsv`, built from dhivehi-rules) are flagged when
-  written plain, with the official form first: ރަމަޒާން → ރަމަޟާން,
-  އިބްރާހީމް → އިބްރާޙީމް. Everything else follows the Academy's default of
-  plain letters (ގާނޫނު, ހައްގު stay correct), and a plain spelling that is a
-  dictionary word of its own (ސަފަރު "travel", އަމަލު) is never flagged.
-- The other word-level Dhivehi Academy rules, each with the correct form first:
-  ޘ ޛ ޟ ޡ ޥ ޜ are always written plain, ޜ as ޝ (ޛިކުރު → ޒިކުރު, ޑިވިޜަން →
-  ޑިވިޝަން, but ޓެލެވިޜަން → ޓެލެވިޒަން as the book writes it; rule 5, with the
-  book's own pairs such as ޥަހުމް → ވަހުމު; where the plain spelling is evidenced,
-  not on a name after a title); the thikijehi book's own plain examples (ޤައުމު →
-  ގައުމު, ޙަޤީޤަތް → ހަގީގަތް; rule 9), and, by the same rule, any dotted
-  spelling whose plain form Radheef lists (as a word or a word plus an ending)
-  and which the corpus writes plain at least five times as often (ޢަދަދު →
-  އަދަދު, ޢަދަދުތައް → އަދަދުތައް; spellings in common use both ways, such as
-  ޤާނޫނު, ޙައްޤު and ޝަރީޢަތް, stay correct); ޚ and ޣ are never dropped (ހިޔާލު → ޚިޔާލު;
-  rule 3); ު rather than a sukun on ޢ / ޣ (މަޢްލޫމާތު → މަޢުލޫމާތު; rule 11, where
-  that spelling is in use); official month spellings (ޑިސެމްބަރު → ޑިސެންބަރު); the
-  particles that always stand apart, ވެސް, ނަމަވެސް, ނަމަ, ފަދަ, ޓަކައި, ފިޔަވައި,
-  މެނުވީ, ކަހަލަ, ނުވަތަ, އެކަމަކު, and އެކު after -ާ / -ާއި (އަހަރުވެސް → އަހަރު
-  ވެސް, ވާނަމަ → ވާ ނަމަ, ކަމާއެކު → ކަމާ އެކު; word division §6(ށ)); and number
-  words written apart (ދެހާސް → ދެ ހާސް, ދެހާސްވަނަ → ދެ ހާސްވަނަ; §5(ށ)). Rules
-  that need more than one word or the context (joining split words, a dotted
-  atoll code, levels of respect, register, grammar) are left to a grammar checker.
-- Rare corpus forms that are one slip from a much more common form are
-  treated as typos.
-- Suggestions (up to 3) are ranked by an edit distance tuned to the Divehi
-  Phonetic keyboard: a Shift slip (ސ/ށ, ހ/ޙ, ަ/ާ …) costs less than a wrong
-  vowel sign, which costs less than a neighbouring key or any other letter.
-- Numbers, Latin words, Arabic quotations and abbreviations are not flagged.
-  Arabic comma/question mark, quotes and brackets around a word are ignored,
-  and ZWNJ/ZWJ break words. Names after a title (ރައީސް, މެންބަރު …) are
-  flagged only for an obvious slip.
-
-On clean official text it flags about 5 words per 1,000. On planted typos it
-catches 96% and offers the right word in the top 3 for 93%. A check takes
-about 30 µs per call, and a 114-page document is checked in about one second.
+- Windows 10 or Windows 11, 64-bit.
+- **64-bit** Microsoft Office or Microsoft 365 (Office 2016 or newer). 32-bit Office is not supported yet. To check: in Word, **File > Account > About Word** shows "64-bit".
 
 ## Install
 
-Requires Windows and **64-bit** Microsoft Office (Microsoft 365 or Office
-2016+). 32-bit Office is not supported yet.
+1. Open the [latest release](https://github.com/alee-ibrahim/dhivehi-speller-office/releases/latest).
+2. Under **Assets**, download **`dhivehi-speller-office-<version>-user.msi`** (just for you, no administrator needed).
+3. Close Word, double-click the file and follow the steps.
+4. Start Word.
 
-Download from the [latest release](https://github.com/alee-ibrahim/dhivehi-speller-office/releases/latest):
+Windows may say the publisher is unknown, because the installer is not signed with a paid certificate. Continue only if you downloaded it from the release page above.
 
-- **For every user on the PC** (administrator; GPO software installation,
-  Intune or SCCM): `dhivehi-speller-office-<version>-machine.msi`.
-  Silent: `msiexec /i dhivehi-speller-office-<version>-machine.msi /qn`.
-  It installs to `%ProgramFiles%\Dhivehi Speller` and registers users who are
-  logged on straight away and everyone else at their next logon (Active Setup).
-- **Just for you, no admin:** `dhivehi-speller-office-<version>-user.msi`.
-  It installs to `%LOCALAPPDATA%\Programs\Dhivehi Speller`.
+IT administrators: use the `-machine.msi` and see [docs/INSTALL.md](docs/INSTALL.md) for silent install, GPO and Intune.
 
-Restart Word. Select Thaana text and set its language to Divehi (Review →
-Language). The Divehi keyboard usually does this for you.
+## How to use
 
-Each release goes into its own folder, `<install folder>\<version>\`, next to
-the previous one. Word keeps the speller DLL open while it runs, so a release
-never overwrites a DLL in use: the registrations are pointed at the new folder
-and Word uses it from its next start. Running Office programs are never closed.
-The previous version is kept for rollback; older ones are deleted once nothing
-has them open.
+1. Type or paste Dhivehi text in Word.
+2. Make sure the text's language is **Divehi**: select it, then **Review > Language > Set Proofing Language > Divehi (Maldives)**. The Divehi keyboard usually sets this for you, and the add-in also tags Thaana text as Divehi when a document opens.
+3. Misspelled words get a red squiggle. **Right-click** one, point to **Spelling**, and pick the right word.
+4. Press **F7** to go through the whole document.
+5. A correct word that is flagged? Right-click it and choose **Add to Dictionary** (or **Ignore All** for this document).
 
-Extra words that are never flagged:
+## Troubleshooting
 
-- `dv-MV.lex` in the install folder: a list for everyone on the PC; kept
-  across updates;
-- an organisation list kept in one central place (below);
-- `%APPDATA%\DhivehiSpeller\user.txt`, per user.
+**No red squiggles.**
+1. Restart Word fully (check Task Manager for a leftover `WINWORD.EXE`). The speller is loaded when Word starts, also after an update.
+2. Check the language of the text is **Divehi** (the status bar at the bottom of Word shows it; click it to change).
+3. Check **File > Options > Proofing**: *Check spelling as you type* must be on, and *Hide spelling errors in this document* must be off (the add-in switches that off for you when a document opens).
+4. Check the add-in is enabled: **File > Options > Add-ins**, set **Manage** to *COM Add-ins*, click **Go**, and make sure **Dhivehi Speller** is ticked. If it is missing, check **Manage: Disabled Items** and enable it there.
+5. Is the text marked **Do not check spelling**? That mark makes Word skip the text. The add-in removes it from Thaana text when the document opens (not in read-only or protected documents). If you opened the document before installing, close and reopen it. To do it by hand: select the text, **Review > Language > Set Proofing Language**, and clear **Do not check spelling**.
+6. Is the document in **Protected View** (downloaded or from email)? Click **Enable Editing**, then reopen if needed.
 
-All take one word per line. Word's own Add to Dictionary also works.
+**It flags a word that is correct.** Use **Add to Dictionary**. Please also report it as an [issue](https://github.com/alee-ibrahim/dhivehi-speller-office/issues) so it can be added for everyone.
 
-The older scripts (`packaging\install.ps1`, `install-user.ps1`) still make a
-flat install without updates; the MSI takes such an install over and removes
-its files once Word no longer has them open.
+**Squiggles in Word but not in PowerPoint or Outlook.** Set the text's language to Divehi in that app too. Only classic Outlook is supported.
+
+**Your organisation installed it and it does not work.** Sign out and back in once (for users who were not logged on at install time, registration happens at the next logon), then restart Word. If it still fails, ask your IT team to check [docs/INSTALL.md](docs/INSTALL.md#troubleshooting-for-it).
 
 ## Updates
 
-The install adds a scheduled task, *Dhivehi Speller Update*, that runs
-`dvspell-update.exe update` once a day with a random delay of up to four hours
-(as SYSTEM for a machine install, as the user for a per-user install; a missed
-run starts when the PC is next on). It:
+The speller checks GitHub once a day and installs newer releases by itself. Each update is signed and checked before it is installed; an update that fails the check is thrown away. Word is never closed: the new version starts the next time you start Word.
 
-1. downloads `manifest.json` and `manifest.json.minisig` of the latest GitHub
-   release;
-2. checks the signature with the public key built into the updater
-   (`packaging/minisign.pub`, minisign/Ed25519). **Without a valid signature
-   nothing is installed**; a manifest for the same or an older version is
-   ignored;
-3. downloads the release zip and checks its size and SHA-256, and the SHA-256
-   of every file in it, against the signed manifest;
-4. unpacks it into a new version folder, points the registrations at it, and
-   cleans up old versions.
+IT can turn updates off or use an internal mirror: see [docs/INSTALL.md](docs/INSTALL.md#auto-update).
 
-Word data (the word lists in `data/`) lives apart from the program, in
-`<install folder>\data\<version>\`, and the speller reads it when Word starts.
-A release that changes only `data/` (new words in `data/extra-words.txt`, a
-rebuilt word list) reuses the previous program files, so updating it swaps no
-DLL at all.
+## Privacy
 
-Settings, by policy (`HKLM\SOFTWARE\Policies\Dhivehi Speller`; a per-user
-install also reads the HKCU key), all optional:
-
-| Value | Type | Meaning |
-|---|---|---|
-| `OrgWordList` | REG_SZ | an organisation word list, one word per line: a file path (UNC such as `\server\share\dhivehi-words.txt`) or an `https://` URL. Copied to the PC on each update run (and at install); new words need no release. For a machine install the file must be readable by the computer account. |
-| `AutoUpdate` | REG_DWORD | `0` turns updates off (the word list is still synced). |
-| `UpdateSource` | REG_SZ | another place for releases: an `https://` base URL or a folder (UNC) holding `manifest.json`, `manifest.json.minisig` and the zip, e.g. an internal mirror. The signature check is the same. |
-
-By hand (as administrator for a machine install):
-
-```
-"%ProgramFiles%\Dhivehi Speller\<version>\dvspell-update.exe" update
-"%ProgramFiles%\Dhivehi Speller\<version>\dvspell-update.exe" rollback
-"%ProgramFiles%\Dhivehi Speller\<version>\dvspell-update.exe" status
-```
-
-`HKLM\SOFTWARE\Dhivehi Speller` (per-user: HKCU) records the installed
-`Release`, the program and data versions in use and the previous ones; the log
-is `update.log` in the install folder. For an Intune detection rule use the MSI
-product code or the `Release` value.
+- Spell checking runs fully on your PC. Your text is never sent anywhere.
+- The only network traffic is the daily update check, which contacts GitHub Releases (`github.com`) and downloads public files. It sends no document text and no personal data.
+- Your own words (*Add to Dictionary*) stay in Word's own dictionary on your PC.
 
 ## Uninstall
 
-Remove *Dhivehi Speller* in Settings → Apps (or `msiexec /x` the MSI, or remove
-it from the GPO). This removes the speller and add-in registrations for every
-user profile, Active Setup, the update task, its state in the registry and
-every version folder (policies stay; they are the admin's). Files Word still has open are deleted at the next
-restart (per-user: at the next logon).
+**Settings > Apps > Installed apps > Dhivehi Speller > Uninstall.** This removes the speller, the add-in and the update task. See [docs/INSTALL.md](docs/INSTALL.md#uninstall-and-rollback) for details.
 
-Flat installs made by the old scripts: close Word, then run
-`uninstall-user.ps1` or, as administrator, `uninstall.ps1` from the install
-folder.
+## For administrators and developers
 
-## Releases and signing
+- [docs/INSTALL.md](docs/INSTALL.md): per-user and machine install, silent install, GPO, Intune, word-list policy, updates, signature check, uninstall.
+- [docs/ADVANCED.md](docs/ADVANCED.md): how it plugs into Office, the add-in, building from source, the release process.
+- [docs/RULES.md](docs/RULES.md): which Dhivehi Academy rules are checked and which are not.
+- [SOURCES.md](SOURCES.md): where every interface detail comes from.
 
-`.github/workflows/release.yml` runs on a tag `vN.N.N`: it tests, builds,
-writes the zip and `manifest.json`, signs the manifest with minisign and
-publishes the zip, manifest, signature and both MSIs as a GitHub Release.
+## Licence and credits
 
-- The **public key** is `packaging/minisign.pub`, built into the updater.
-- The **secret key** is never in this repository or in build logs. Its master
-  copy is kept in the maintainer's secrets store; the workflow gets it from the
-  repository secret `MINISIGN_SECRET_KEY` (the whole minisign secret key file,
-  made with `minisign -G -W`), writes it to a temporary file for the one
-  `minisign -S` call and deletes it. To set the secret without the key ever
-  touching a command line or a file in the working tree, pipe it:
-  `<print secret key from your store> | gh secret set MINISIGN_SECRET_KEY -R alee-ibrahim/dhivehi-speller-office`.
-- **Rotating the key**: make a new pair, commit the new `minisign.pub` in a
-  release signed with the *old* key (installed updaters only trust the key
-  they carry), then switch the secret to the new key.
-- Data-only release: change only files in `data/` and tag. The workflow sees
-  that nothing else changed since the last tag and reuses that release's
-  program files.
-- A manual run of the workflow (`workflow_dispatch`) makes an unsigned test
-  build as a workflow artifact; the updater will not install it.
+MIT licence, see [LICENSE](LICENSE).
 
-The MSIs are built with WiX Toolset 7 (`mise.release.toml`), whose binaries
-come under the Open Source Maintenance Fee EULA (a fee only for
-revenue-generating users); the build passes `-acceptEula wix7`. Sign the MSIs
-and binaries with your own code-signing certificate before wide deployment
-(AppLocker, WDAC).
+The word data comes from [dhivehi-rules](https://github.com/alee-ibrahim/dhivehi-rules) (MIT): the headwords of *Radheef*, the Dhivehi Academy dictionary, corpus word counts, and the Academy's spelling rules. See [data/NOTICE.md](data/NOTICE.md).
 
-## How it plugs into Word
-
-Word loads a third-party speller for a language when
-`HKCU\Software\Microsoft\Shared Tools\Proofing Tools\1.0\Override\dv-MV`
-names a DLL (`DLL64`) and a lexicon (`LEX64`). Click-to-Run Word ignores the
-HKLM copy of this key, so registration is per user; `dvspell-register.exe`
-writes it.
-
-The DLL implements the Office speller API (CSAPI v3):
-
-- it never lets a panic cross into Word;
-- it validates every pointer and length;
-- it is thread-safe;
-- it builds the dictionary on a background thread when Word starts (about 0.5 s).
-
-## Build
-
-```powershell
-mise install                                  # Rust (see mise.toml); GNU target, no Visual Studio needed
-mise exec -- cargo test --release
-powershell -File packaging\build.ps1          # -> dist\DhivehiSpeller (flat, script install)
-$env:MISE_ENV='release'; pwsh packaging\release.ps1 -Version 1.0.0   # -> dist\release: zip, manifest, MSIs
-```
-
-The outputs import only Windows system DLLs. Sign them with your code-signing
-certificate before deploying widely, so that AppLocker, WDAC or endpoint
-security allow them.
-
-| Crate | Output |
-|---|---|
-| `crates/dvspell` | the engine (Thaana distance, rules, suggestions), data embedded |
-| `crates/dvspell-office` | `dvspell64.dll`, the Office speller |
-| `crates/dvspell-update` | `dvspell-update.exe`: install, signed updates, rollback, uninstall (run by the MSI and the update task; hand-declared WinHTTP/CNG, `minisign-verify`) |
-| `crates/dvspell-register` | `dvspell-register.exe`: per-user registration (speller + add-in); `--remove`, `--status` |
-| `crates/dvspell-winspell` | `dvspell_winspell.dll`, experimental opt-in Windows Spell Checking API provider, not in the default build (hand-declared COM, no dependencies) |
-| `crates/dvspell-addin` | `dvspell_addin.dll`, the Word add-in (IDTExtensibility2 + Word application events, hand-declared COM, no dependencies) |
-| `crates/dv-speller` | `dv-speller.exe`: backend for Tino Didriksen's office speller bridge (below) |
-| `crates/dvspell-tool` | accuracy report on your own text (`eval`), benchmark, direct DLL test |
-
-`dvspell-tool eval a.txt b.txt` plants one seeded typo per paragraph and
-reports false positives, recall and suggestion accuracy. Its input is UTF-8
-text, one paragraph per line. Set `DVSPELL_EVAL_FILES` (paths separated by
-`;`) to make `cargo test` enforce the accuracy floors on that text.
-
-`test/remote/` tests a real Word installation on a separate test PC over
-PowerShell remoting: it installs, drives a hidden Word through COM, measures
-latency, feeds it hostile input, checks the add-in (`addintest.ps1`),
-uninstalls and verifies the undo. `make-test-docs.py` writes .docx files with
-marked Thaana for trying the add-in by hand.
-
-## Alternative: Tino Didriksen's bridge
-
-`dv-speller.exe` speaks the line protocol of the hfst-ospell office backend,
-so it also works behind Tino Didriksen's office speller bridge
-(`office32.dll`/`office64.dll`, from
-[TinoDidriksen/spellers](https://github.com/TinoDidriksen/spellers)).
-
-Those DLLs are **not** part of this project, and they are not licensed for
-redistribution here. If you want that route, get permission or binaries from
-Tino Didriksen. `packaging/fetch-tino-bridge.ps1` downloads them for your own
-testing only, and `build.ps1 -WithBridge` lays out that variant.
-
-## Data
-
-The speller bundles two word lists derived from
-[dhivehi-rules](https://github.com/alee-ibrahim/dhivehi-rules) (MIT):
-Radheef headwords and corpus word-form counts, plus suffix chains mined from
-them. No running text or documents are included; see
-[data/NOTICE.md](data/NOTICE.md).
-
-## Licence
-
-MIT; see [LICENSE](LICENSE).
+This is an unofficial project. It is not affiliated with, endorsed by or supported by Microsoft or the Dhivehi Academy. Microsoft, Word, Excel, PowerPoint, Outlook and Windows are trademarks of Microsoft. The speller interface was implemented from public sources only; see [SOURCES.md](SOURCES.md).
