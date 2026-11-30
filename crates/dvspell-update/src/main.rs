@@ -748,6 +748,7 @@ fn update(scope: Scope, root: &Path) -> Result<(), (i32, String)> {
     let sig = fetch(&source, "manifest.json.minisig", 64 * 1024).map_err(e1)?;
     verify_signature(&mbytes, &sig).map_err(|e| (3, format!("REJECTED {source}: {e}")))?;
     let m = parse_manifest(&mbytes).map_err(|e| (3, format!("REJECTED: {e}")))?;
+    log!("{source}: manifest {} signature verified", m.version);
     let cur = st.release.as_deref().and_then(parse_ver);
     if cur.is_some() && parse_ver(&m.version) <= cur {
         log!("up to date ({}; latest {})", st.release.as_deref().unwrap_or("?"), m.version);
