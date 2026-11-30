@@ -17,11 +17,34 @@ function Unregister-DvWinSpell([string]$Hive, [string]$Folder) {
   }
 }
 Unregister-DvWinSpell 'HKCU' $Target
-# New Outlook: the logon Run value, then what outlook-spell.ps1 added (skipped while
-# Outlook runs: close it and run outlook-spell.ps1 -Remove).
+# Old installs only: the logon Run value and the new-Outlook preferences edit of earlier versions.
+function Undo-OldOutlookEdit([string[]]$Files) {
+  # Older versions edited the new Outlook's WebView2 preferences (Preferences.dvspell.json
+  # marker); undo that once, only where Outlook is not running. Nothing is stopped.
+  if (Get-Process olk, olkBg -ErrorAction SilentlyContinue) { return }
+  Add-Type -AssemblyName System.Web.Extensions
+  $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+  $ser.MaxJsonLength = [int]::MaxValue
+  foreach ($f in $Files) {
+    $mf = "$f.dvspell.json"
+    if (-not (Test-Path -LiteralPath $mf)) { continue }
+    try {
+      $m = $ser.DeserializeObject([IO.File]::ReadAllText($mf))
+      $p = $ser.DeserializeObject([IO.File]::ReadAllText($f))
+      $sc = $p['spellcheck']; $in = $p['intl']
+      if ($m['dictionaries'] -and $sc -and $sc['dictionaries']) { $sc['dictionaries'] = [object[]]@($sc['dictionaries'] | Where-Object { "$_" -ne 'dv' }) }
+      if ($m['use_spelling_service'] -eq 'created' -and $sc) { [void]$sc.Remove('use_spelling_service') }
+      foreach ($k in 'selected_languages', 'accept_languages') {
+        if ($in -and $m[$k] -eq 'created' -and $k -eq 'accept_languages') { [void]$in.Remove($k) }
+        elseif ($in -and $m[$k] -and $in[$k]) { $in[$k] = (@("$($in[$k])".Split(',') | Where-Object { $_ -and $_ -ne 'dv' })) -join ',' }
+      }
+      [IO.File]::WriteAllText($f, $ser.Serialize($p), (New-Object System.Text.UTF8Encoding($false)))
+      Remove-Item -LiteralPath $mf, "$f.dvspell-backup" -Force -ErrorAction SilentlyContinue
+    } catch { Write-Warning "old Outlook edit not undone in ${f}: $($_.Exception.Message)" }
+  }
+}
 Remove-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'DhivehiSpellerOutlook' -ErrorAction SilentlyContinue
-$os = Join-Path $Target 'outlook-spell.ps1'
-if (Test-Path $os) { & $os -Remove -StopBackgroundSync }
+Undo-OldOutlookEdit (Join-Path $env:LOCALAPPDATA 'Microsoft\Olk\EBWebView\Default\Preferences')
 Set-Location $env:TEMP
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Target
 if (Test-Path $Target) { Write-Warning "$Target is in use: close Word and run this again." } else { "removed $Target" }

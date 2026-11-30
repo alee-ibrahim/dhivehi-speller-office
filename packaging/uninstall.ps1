@@ -7,8 +7,8 @@
    into the install folder;
  - clears Word's DisabledItems entries that name the speller (current user);
  - removes the Edge/Chrome spellcheck policies that install.ps1 added (only those);
- - removes the new Outlook logon Run value and, in every profile where Outlook is
-   closed, the Divehi entries outlook-spell.ps1 added;
+ - cleans up old installs: the new Outlook logon Run value and, in every profile
+   where Outlook is closed, the Divehi entries an earlier version added;
  - removes the Active Setup component, its per-user markers and the install folder.
 #>
 param([string]$Target = (Join-Path $env:ProgramFiles 'Dhivehi Speller'))
@@ -67,10 +67,34 @@ Unregister-DvWinSpell 'HKLM' $Target
 # Edge/Chrome policies: only what browser-policy.ps1 recorded as its own.
 $bp = Join-Path $Target 'browser-policy.ps1'
 if (Test-Path $bp) { & $bp -Remove }
-# New Outlook: the logon Run value, then each profile's preferences (skipped where Outlook runs).
+# Old installs only: the logon Run value and the new-Outlook preferences edit of earlier versions.
+function Undo-OldOutlookEdit([string[]]$Files) {
+  # Older versions edited the new Outlook's WebView2 preferences (Preferences.dvspell.json
+  # marker); undo that once, only where Outlook is not running. Nothing is stopped.
+  if (Get-Process olk, olkBg -ErrorAction SilentlyContinue) { return }
+  Add-Type -AssemblyName System.Web.Extensions
+  $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+  $ser.MaxJsonLength = [int]::MaxValue
+  foreach ($f in $Files) {
+    $mf = "$f.dvspell.json"
+    if (-not (Test-Path -LiteralPath $mf)) { continue }
+    try {
+      $m = $ser.DeserializeObject([IO.File]::ReadAllText($mf))
+      $p = $ser.DeserializeObject([IO.File]::ReadAllText($f))
+      $sc = $p['spellcheck']; $in = $p['intl']
+      if ($m['dictionaries'] -and $sc -and $sc['dictionaries']) { $sc['dictionaries'] = [object[]]@($sc['dictionaries'] | Where-Object { "$_" -ne 'dv' }) }
+      if ($m['use_spelling_service'] -eq 'created' -and $sc) { [void]$sc.Remove('use_spelling_service') }
+      foreach ($k in 'selected_languages', 'accept_languages') {
+        if ($in -and $m[$k] -eq 'created' -and $k -eq 'accept_languages') { [void]$in.Remove($k) }
+        elseif ($in -and $m[$k] -and $in[$k]) { $in[$k] = (@("$($in[$k])".Split(',') | Where-Object { $_ -and $_ -ne 'dv' })) -join ',' }
+      }
+      [IO.File]::WriteAllText($f, $ser.Serialize($p), (New-Object System.Text.UTF8Encoding($false)))
+      Remove-Item -LiteralPath $mf, "$f.dvspell-backup" -Force -ErrorAction SilentlyContinue
+    } catch { Write-Warning "old Outlook edit not undone in ${f}: $($_.Exception.Message)" }
+  }
+}
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'DhivehiSpellerOutlook' -ErrorAction SilentlyContinue
-$os = Join-Path $Target 'outlook-spell.ps1'
-if (Test-Path $os) { & $os -Remove -AllProfiles -StopBackgroundSync }
+Undo-OldOutlookEdit @(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special } | ForEach-Object { Join-Path $_.LocalPath 'AppData\Local\Microsoft\Olk\EBWebView\Default\Preferences' })
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\$Guid"
 $mcb = (Get-ItemProperty 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}\InprocServer32' -ErrorAction SilentlyContinue).'(default)'
 if ($mcb -and ($mcb -replace '/', '\').ToLower().Contains($tgt)) {

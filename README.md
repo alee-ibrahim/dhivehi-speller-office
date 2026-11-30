@@ -49,8 +49,8 @@ Dhivehi checking from it:
 |---|---|
 | Microsoft Edge | works (red underlines and suggestions in text fields, with Dhivehi in Edge's spellcheck languages) |
 | Google Chrome | works the same way: on Windows, Chrome checks a language it has no Hunspell dictionary for with the Windows spellchecker |
-| New Outlook for Windows (WebView2) | red underlines, once Dhivehi is one of its spellcheck languages (`outlook-spell.ps1`, below); suggestions see the Microsoft Editor note |
-| Other apps built on WebView2 (new Teams) | same engine as Edge; expected to work, not yet verified |
+| New Outlook for Windows | not supported for Dhivehi (Microsoft Editor has no Dhivehi); use Word, classic Outlook, PowerPoint or Edge/Chrome |
+| Apps built on WebView2 (new Teams) | same engine as Edge; expected to work, not yet verified |
 | Notepad, RichEdit and XAML text boxes with spell checking on | use the same Windows API; not yet verified |
 | Word | checks Dhivehi with its own speller interface (`dvspell64.dll`); see the Defender note below |
 
@@ -85,20 +85,9 @@ Group Policy manages these settings, add `dv` to the GPO's "Enable specific
 spellcheck languages" list instead. With the per-user install, turn Dhivehi on
 in the browser's language settings.
 
-The new Outlook for Windows (`olk.exe`) is not covered by those policies:
-WebView2 does not apply Edge policies and has no spellcheck policy of its own.
-Its spellcheck languages are in the WebView2 profile's preferences file
-(`%LOCALAPPDATA%\Microsoft\Olk\EBWebView\Default\Preferences`).
-`outlook-spell.ps1` adds `dv` there (`spellcheck.dictionaries`,
-`intl.selected_languages`, `intl.accept_languages`), only while Outlook is
-closed, keeping a copy of the file the first time and recording what it added
-(`-Remove` undoes only that). Outlook can put its own list back, so both
-installers run it at every logon through a `Run` value (`DhivehiSpellerOutlook`,
-`HKLM` for the machine install, `HKCU` for the per-user one); the uninstallers
-remove it. Outlook's own proofing, Microsoft Editor, owns the spelling card and
-right-click menu in the message editor and has no Dhivehi, so it shows "No
-suggestions" for the underlined words; no administrator setting is documented
-that turns Editor spelling off or hands suggestions to the WebView2 spellchecker.
+The new Outlook for Windows (`olk.exe`) is not supported for Dhivehi: Microsoft
+Editor, its proofing, has no Dhivehi, and WebView2 has no spellcheck policy. Use
+Word, classic Outlook, PowerPoint or Edge/Chrome instead.
 
 With several spellcheck languages, Edge and Chrome underline a word only when
 every language's speller reports it. So the provider reports words in other
