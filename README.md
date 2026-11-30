@@ -1,4 +1,4 @@
-# dhivehi-speller-word
+# dhivehi-speller-office
 
 Dhivehi (Thaana) spell-checking in Microsoft Office for Windows: red
 squiggles as you type, right-click suggestions, F7, Ignore All and Add to
@@ -114,41 +114,128 @@ about 30 µs per call, and a 114-page document is checked in about one second.
 
 ## Install
 
-Requires Windows and **64-bit** Microsoft Word (Microsoft 365 or Office
+Requires Windows and **64-bit** Microsoft Office (Microsoft 365 or Office
 2016+). 32-bit Office is not supported yet.
 
-Download or build `dist\DhivehiSpeller`, then either:
+Download from the [latest release](https://github.com/alee-ibrahim/dhivehi-speller-office/releases/latest):
 
-- **Just for you, no admin:**
-  `powershell -ExecutionPolicy Bypass -File install-user.ps1`
-  This copies the files to `%LOCALAPPDATA%\Programs\DhivehiSpeller` and
-  registers the speller for your user.
-- **For every user on the PC, as administrator:**
-  `powershell -ExecutionPolicy Bypass -File install.ps1`
-  This installs to `%ProgramFiles%\Dhivehi Speller` and registers each user
-  at their next logon (Active Setup).
+- **For every user on the PC** (administrator; GPO software installation,
+  Intune or SCCM): `dhivehi-speller-office-<version>-machine.msi`.
+  Silent: `msiexec /i dhivehi-speller-office-<version>-machine.msi /qn`.
+  It installs to `%ProgramFiles%\Dhivehi Speller` and registers users who are
+  logged on straight away and everyone else at their next logon (Active Setup).
+- **Just for you, no admin:** `dhivehi-speller-office-<version>-user.msi`.
+  It installs to `%LOCALAPPDATA%\Programs\Dhivehi Speller`.
 
 Restart Word. Select Thaana text and set its language to Divehi (Review →
 Language). The Divehi keyboard usually does this for you.
 
+Each release goes into its own folder, `<install folder>\<version>\`, next to
+the previous one. Word keeps the speller DLL open while it runs, so a release
+never overwrites a DLL in use: the registrations are pointed at the new folder
+and Word uses it from its next start. Running Office programs are never closed.
+The previous version is kept for rollback; older ones are deleted once nothing
+has them open.
+
 Extra words that are never flagged:
 
-- `dv-MV.lex` in the install folder, for a shared list;
+- `dv-MV.lex` in the install folder: a list for everyone on the PC; kept
+  across updates;
+- an organisation list kept in one central place (below);
 - `%APPDATA%\DhivehiSpeller\user.txt`, per user.
 
-Both take one word per line. Word's own Add to Dictionary also works.
+All take one word per line. Word's own Add to Dictionary also works.
+
+The older scripts (`packaging\install.ps1`, `install-user.ps1`) still make a
+flat install without updates; the MSI takes such an install over and removes
+its files once Word no longer has them open.
+
+## Updates
+
+The install adds a scheduled task, *Dhivehi Speller Update*, that runs
+`dvspell-update.exe update` once a day with a random delay of up to four hours
+(as SYSTEM for a machine install, as the user for a per-user install; a missed
+run starts when the PC is next on). It:
+
+1. downloads `manifest.json` and `manifest.json.minisig` of the latest GitHub
+   release;
+2. checks the signature with the public key built into the updater
+   (`packaging/minisign.pub`, minisign/Ed25519). **Without a valid signature
+   nothing is installed**; a manifest for the same or an older version is
+   ignored;
+3. downloads the release zip and checks its size and SHA-256, and the SHA-256
+   of every file in it, against the signed manifest;
+4. unpacks it into a new version folder, points the registrations at it, and
+   cleans up old versions.
+
+Word data (the word lists in `data/`) lives apart from the program, in
+`<install folder>\data\<version>\`, and the speller reads it when Word starts.
+A release that changes only `data/` (new words in `data/extra-words.txt`, a
+rebuilt word list) reuses the previous program files, so updating it swaps no
+DLL at all.
+
+Settings, by policy (`HKLM\SOFTWARE\Policies\Dhivehi Speller`; a per-user
+install also reads the HKCU key), all optional:
+
+| Value | Type | Meaning |
+|---|---|---|
+| `OrgWordList` | REG_SZ | an organisation word list, one word per line: a file path (UNC such as `\server\share\dhivehi-words.txt`) or an `https://` URL. Copied to the PC on each update run (and at install); new words need no release. For a machine install the file must be readable by the computer account. |
+| `AutoUpdate` | REG_DWORD | `0` turns updates off (the word list is still synced). |
+| `UpdateSource` | REG_SZ | another place for releases: an `https://` base URL or a folder (UNC) holding `manifest.json`, `manifest.json.minisig` and the zip, e.g. an internal mirror. The signature check is the same. |
+
+By hand (as administrator for a machine install):
+
+```
+"%ProgramFiles%\Dhivehi Speller\<version>\dvspell-update.exe" update
+"%ProgramFiles%\Dhivehi Speller\<version>\dvspell-update.exe" rollback
+"%ProgramFiles%\Dhivehi Speller\<version>\dvspell-update.exe" status
+```
+
+`HKLM\SOFTWARE\Dhivehi Speller` (per-user: HKCU) records the installed
+`Release`, the program and data versions in use and the previous ones; the log
+is `update.log` in the install folder. For an Intune detection rule use the MSI
+product code or the `Release` value.
 
 ## Uninstall
 
-Close Word, then:
+Remove *Dhivehi Speller* in Settings → Apps (or `msiexec /x` the MSI, or remove
+it from the GPO). This removes the speller and add-in registrations for every
+user profile, Active Setup, the update task, its state in the registry and
+every version folder (policies stay; they are the admin's). Files Word still has open are deleted at the next
+restart (per-user: at the next logon).
 
-- per-user install:
-  `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\DhivehiSpeller\uninstall-user.ps1"`
-- machine install, as administrator:
-  `powershell -ExecutionPolicy Bypass -File "%ProgramFiles%\Dhivehi Speller\uninstall.ps1"`
+Flat installs made by the old scripts: close Word, then run
+`uninstall-user.ps1` or, as administrator, `uninstall.ps1` from the install
+folder.
 
-Both remove the registry keys, Word's "disabled item" entries for the speller,
-and the files.
+## Releases and signing
+
+`.github/workflows/release.yml` runs on a tag `vN.N.N`: it tests, builds,
+writes the zip and `manifest.json`, signs the manifest with minisign and
+publishes the zip, manifest, signature and both MSIs as a GitHub Release.
+
+- The **public key** is `packaging/minisign.pub`, built into the updater.
+- The **secret key** is never in this repository or in build logs. Its master
+  copy is kept in the maintainer's secrets store; the workflow gets it from the
+  repository secret `MINISIGN_SECRET_KEY` (the whole minisign secret key file,
+  made with `minisign -G -W`), writes it to a temporary file for the one
+  `minisign -S` call and deletes it. To set the secret without the key ever
+  touching a command line or a file in the working tree, pipe it:
+  `<print secret key from your store> | gh secret set MINISIGN_SECRET_KEY -R alee-ibrahim/dhivehi-speller-office`.
+- **Rotating the key**: make a new pair, commit the new `minisign.pub` in a
+  release signed with the *old* key (installed updaters only trust the key
+  they carry), then switch the secret to the new key.
+- Data-only release: change only files in `data/` and tag. The workflow sees
+  that nothing else changed since the last tag and reuses that release's
+  program files.
+- A manual run of the workflow (`workflow_dispatch`) makes an unsigned test
+  build as a workflow artifact; the updater will not install it.
+
+The MSIs are built with WiX Toolset 7 (`mise.release.toml`), whose binaries
+come under the Open Source Maintenance Fee EULA (a fee only for
+revenue-generating users); the build passes `-acceptEula wix7`. Sign the MSIs
+and binaries with your own code-signing certificate before wide deployment
+(AppLocker, WDAC).
 
 ## How it plugs into Word
 
@@ -170,7 +257,8 @@ The DLL implements the Office speller API (CSAPI v3):
 ```powershell
 mise install                                  # Rust (see mise.toml); GNU target, no Visual Studio needed
 mise exec -- cargo test --release
-powershell -File packaging\build.ps1          # -> dist\DhivehiSpeller
+powershell -File packaging\build.ps1          # -> dist\DhivehiSpeller (flat, script install)
+$env:MISE_ENV='release'; pwsh packaging\release.ps1 -Version 1.0.0   # -> dist\release: zip, manifest, MSIs
 ```
 
 The outputs import only Windows system DLLs. Sign them with your code-signing
@@ -181,6 +269,7 @@ security allow them.
 |---|---|
 | `crates/dvspell` | the engine (Thaana distance, rules, suggestions), data embedded |
 | `crates/dvspell-office` | `dvspell64.dll`, the Office speller |
+| `crates/dvspell-update` | `dvspell-update.exe`: install, signed updates, rollback, uninstall (run by the MSI and the update task; hand-declared WinHTTP/CNG, `minisign-verify`) |
 | `crates/dvspell-register` | `dvspell-register.exe`: per-user registration (speller + add-in); `--remove`, `--status` |
 | `crates/dvspell-winspell` | `dvspell_winspell.dll`, experimental opt-in Windows Spell Checking API provider, not in the default build (hand-declared COM, no dependencies) |
 | `crates/dvspell-addin` | `dvspell_addin.dll`, the Word add-in (IDTExtensibility2 + Word application events, hand-declared COM, no dependencies) |

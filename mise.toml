@@ -1,9 +1,12 @@
-# Toolchain pin. Rust 1.100.1 is the current stable (static.rust-lang.org
-# channel-rust-stable.toml, 2026-11-27). The build targets the GNU ABI
-# (x86_64-pc-windows-gnu): it brings its own linker, so no Visual Studio Build
-# Tools are needed, and the outputs are self-contained (no runtime DLLs).
+# Toolchain pins (latest stable on 2026-11-30, from the official release pages):
+#   Rust 1.100.1     static.rust-lang.org channel-rust-stable.toml (2026-11-27)
+#   minisign 0.12    github.com/jedisct1/minisign/releases (signs and checks release manifests)
+#   WiX 7.0.1        in mise.release.toml (MISE_ENV=release; the release workflow)
+# The build targets the GNU ABI (x86_64-pc-windows-gnu): it brings its own linker, so no
+# Visual Studio Build Tools are needed, and the outputs are self-contained (no runtime DLLs).
 [tools]
 rust = "1.100.1"
+minisign = "0.12"
 
 [env]
 RUSTUP_TOOLCHAIN = "1.100.1-x86_64-pc-windows-gnu"

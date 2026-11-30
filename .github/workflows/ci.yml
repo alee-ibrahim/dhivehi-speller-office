@@ -1,0 +1,29 @@
+# Build and test on every push and pull request.
+# Runner: windows-latest. The speller is Windows-only (Office DLLs, Win32 APIs), which is the
+# documented exception to the Linux devbox runners.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - name: Rust GNU toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
+      - name: Test
+        shell: pwsh
+        run: mise exec -- cargo test --release --workspace
+      - name: Build
+        shell: pwsh
+        run: mise exec -- cargo build --release --workspace

@@ -1,0 +1,79 @@
+<!--
+  Dhivehi Speller MSI (WiX 7). Built twice by build-msi.ps1:
+    -d Scope=machine  per-machine, %ProgramFiles%\Dhivehi Speller (GPO software installation, Intune, SCCM)
+    -d Scope=user     per-user, no administrator rights, %LOCALAPPDATA%\Programs\Dhivehi Speller
+
+  The MSI owns only <root>\setup\ (the updater, the release zip and its manifest). A custom action
+  runs "dvspell-update.exe install", which unpacks the release into a version folder
+  (<root>\<version>\, side by side, so a DLL that Word still has loaded is never overwritten),
+  registers the speller, the Word add-in, Active Setup and the daily update task. Uninstall runs
+  "dvspell-update.exe uninstall" first, which removes all of that and every version folder.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?if $(var.Scope) = "machine" ?>
+    <?define UpgradeCode = "{625B1F9A-3FF4-4DC9-8D05-1FECDE8FDA00}" ?>
+    <?define PackageScope = "perMachine" ?>
+    <?define Flag = "--machine" ?>
+    <?define Impersonate = "no" ?>
+  <?else?>
+    <?define UpgradeCode = "{1CC8DF47-D78E-4FDB-912F-7DE301E74D93}" ?>
+    <?define PackageScope = "perUser" ?>
+    <?define Flag = "--user" ?>
+    <?define Impersonate = "yes" ?>
+  <?endif?>
+
+  <Package Name="Dhivehi Speller" Manufacturer="Dhivehi Speller contributors" Version="$(var.Version)"
+           UpgradeCode="$(var.UpgradeCode)" Scope="$(var.PackageScope)" Language="1033" Compressed="yes">
+    <SummaryInformation Description="Dhivehi (Thaana) spell checker for Microsoft Office" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/alee-ibrahim/dhivehi-speller-office" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <?if $(var.Scope) = "machine" ?>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="ROOTDIR" Name="Dhivehi Speller">
+        <Directory Id="SETUPDIR" Name="setup" />
+      </Directory>
+    </StandardDirectory>
+    <?else?>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="PROGRAMSDIR" Name="Programs">
+        <Directory Id="ROOTDIR" Name="Dhivehi Speller">
+          <Directory Id="SETUPDIR" Name="setup" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <?endif?>
+
+    <Component Id="Setup" Directory="SETUPDIR">
+      <?if $(var.Scope) = "machine" ?>
+      <File Id="UpdaterExe" Source="$(var.PayloadDir)\dvspell-update.exe" KeyPath="yes" />
+      <?else?>
+      <RegistryValue Root="HKCU" Key="Software\Dhivehi Speller\Installer" Name="Setup" Type="string" Value="[SETUPDIR]" KeyPath="yes" />
+      <RemoveFolder Id="RemoveSetupDir" Directory="SETUPDIR" On="uninstall" />
+      <RemoveFolder Id="RemoveRootDir" Directory="ROOTDIR" On="uninstall" />
+      <File Id="UpdaterExe" Source="$(var.PayloadDir)\dvspell-update.exe" />
+      <?endif?>
+      <File Id="Manifest" Source="$(var.PayloadDir)\manifest.json" />
+      <?if $(var.HasSig) = "yes" ?>
+      <File Id="ManifestSig" Source="$(var.PayloadDir)\manifest.json.minisig" />
+      <?endif?>
+      <File Id="ReleaseZip" Source="$(var.PayloadDir)\$(var.ZipName)" />
+    </Component>
+
+    <Feature Id="Main" Title="Dhivehi Speller">
+      <ComponentRef Id="Setup" />
+    </Feature>
+
+    <!-- Machine: as LocalSystem (Impersonate="no"). Per-user: as the user. -->
+    <CustomAction Id="DvInstall" FileRef="UpdaterExe" ExeCommand="install $(var.Flag)" Execute="deferred" Impersonate="$(var.Impersonate)" Return="check" />
+    <CustomAction Id="DvUninstall" FileRef="UpdaterExe" ExeCommand="uninstall $(var.Flag)" Execute="deferred" Impersonate="$(var.Impersonate)" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="DvInstall" After="InstallFiles" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+      <!-- Not during a major upgrade: the new package's DvInstall takes over the existing install. -->
+      <Custom Action="DvUninstall" Before="RemoveFiles" Condition="(REMOVE~=&quot;ALL&quot;) AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

@@ -1,0 +1,3 @@
+# Extra words accepted by the speller, shipped with each data release (one word per line).
+# Adding words here and tagging a release is a data-only update: the updater swaps the word
+# data and leaves the program files (and any DLL Word has loaded) alone.

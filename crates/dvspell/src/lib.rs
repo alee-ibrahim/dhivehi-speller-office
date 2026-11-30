@@ -52,6 +52,42 @@ pub fn shipped() -> &'static DvSpeller {
     })
 }
 
+/// The data files a data release ships (`<install root>\data\<version>\`), the same as `data/` here.
+pub const DATA_FILES: [&str; 4] = ["thaana-vocab.tsv.gz", "dv-speller.json.gz", "thikijehi-required.tsv", "dba-spelling.tsv"];
+/// Optional extra accepted words in a data release folder (one per line, `#` comments).
+pub const EXTRA_WORDS: &str = "extra-words.txt";
+
+fn gunzip_opt(b: &[u8]) -> Option<String> {
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(b).read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+/// A speller built from the data files in `dir` (an installed data release).
+/// `None` when a file is missing, unreadable or implausibly small, or the data
+/// does not parse: the caller then uses the data built into the binary.
+pub fn speller_from_dir(dir: &std::path::Path) -> Option<DvSpeller> {
+    let rd = |n: &str| std::fs::read(dir.join(n)).ok();
+    let vocab = gunzip_opt(&rd(DATA_FILES[0])?)?;
+    let json = gunzip_opt(&rd(DATA_FILES[1])?)?;
+    let required = String::from_utf8(rd(DATA_FILES[2])?).ok()?;
+    let spelling = String::from_utf8(rd(DATA_FILES[3])?).ok()?;
+    if vocab.lines().count() < 10_000 {
+        return None;
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut data = parse_data(&json);
+        if data.heads.len() < 1_000 {
+            return None;
+        }
+        data.required = required;
+        data.spelling = spelling;
+        Some(DvSpeller::new(&vocab, &data))
+    }))
+    .ok()
+    .flatten()
+}
+
 /// The engine Word talks to: the speller, the person's own words, and caches.
 pub struct Engine {
     pub dv: &'static DvSpeller,
@@ -64,7 +100,11 @@ pub struct Engine {
 
 impl Engine {
     pub fn new() -> Engine {
-        Engine { dv: shipped(), user: RwLock::new(FxHashSet::default()), fixed: RwLock::new(FxHashSet::default()), issues: Mutex::new(FxHashMap::default()) }
+        Self::with_speller(shipped())
+    }
+    /// An engine over a given speller (e.g. one from `speller_from_dir`, leaked to `'static`).
+    pub fn with_speller(dv: &'static DvSpeller) -> Engine {
+        Engine { dv, user: RwLock::new(FxHashSet::default()), fixed: RwLock::new(FxHashSet::default()), issues: Mutex::new(FxHashMap::default()) }
     }
 
     /// Words never flagged (Ignore All / Add to Dictionary / a user word list).

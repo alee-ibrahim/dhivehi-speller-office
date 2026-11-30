@@ -174,7 +174,13 @@ fn register(dir: &Path) -> i32 {
     let mut rv = 0;
     if dir.join("dvspell64.dll").exists() {
         rv |= set_sz(&k, "DLL64", &p(dir, "dvspell64.dll"));
-        rv |= set_sz(&k, "LEX64", &p(dir, "dv-MV.lex"));
+        // A versioned install (dvspell-update.exe) keeps the organisation list one level up,
+        // in <root>\dv-MV.lex, so that it survives updates; a flat install keeps it here.
+        let lex = match dir.parent().map(|r| r.join("dv-MV.lex")) {
+            Some(up) if !dir.join("dv-MV.lex").exists() && up.exists() => up.to_string_lossy().into_owned(),
+            _ => p(dir, "dv-MV.lex"),
+        };
+        rv |= set_sz(&k, "LEX64", &lex);
         // No 32-bit build: make sure a stale 32-bit entry does not point elsewhere.
         unsafe {
             RegDeleteValueW(k.0, w("DLL").as_ptr());

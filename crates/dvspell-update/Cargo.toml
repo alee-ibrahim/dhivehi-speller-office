@@ -1,0 +1,15 @@
+[package]
+name = "dvspell-update"
+description = "Installer and signed auto-updater for the Dhivehi speller (side-by-side version folders)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "dvspell-update"
+path = "src/main.rs"
+
+[dependencies]
+flate2.workspace = true
+serde_json.workspace = true
+minisign-verify = "0.3.0"

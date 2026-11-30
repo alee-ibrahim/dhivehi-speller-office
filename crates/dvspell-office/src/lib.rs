@@ -113,7 +113,27 @@ const COPYRIGHT: &str = "Dhivehi speller (dvspell) - data: dhivehi-rules, MIT";
 fn engine() -> &'static Engine {
     static E: OnceLock<Engine> = OnceLock::new();
     E.get_or_init(|| {
-        let e = Engine::new();
+        let root = install_root();
+        // A data release installed by the updater (root\data\current names the folder) replaces
+        // the built-in word data; anything missing or invalid falls back to the built-in data.
+        let data = root.as_ref().and_then(|r| current_data_dir(r));
+        let dv = data.as_ref().and_then(|d| dvspell::speller_from_dir(d));
+        trace(|| format!("data: {}", match (&data, &dv) {
+            (Some(d), Some(_)) => format!("{}", d.display()),
+            (Some(d), None) => format!("{} invalid, built-in used", d.display()),
+            _ => "built-in".into(),
+        }));
+        let e = match dv {
+            Some(s) => Engine::with_speller(Box::leak(Box::new(s))),
+            None => Engine::new(),
+        };
+        if let Some(d) = &data {
+            e.load_word_file(&d.join(dvspell::EXTRA_WORDS), true);
+        }
+        // The organisation word list the updater copies from the admin's central location.
+        if let Some(r) = &root {
+            e.load_word_file(&r.join("org-words.txt"), true);
+        }
         if let Some(appdata) = std::env::var_os("APPDATA") {
             e.load_user_file(&std::path::Path::new(&appdata).join("DhivehiSpeller").join("user.txt"));
         }
@@ -166,6 +186,26 @@ fn module_dir() -> Option<std::path::PathBuf> {
     let n = unsafe { GetModuleFileNameW(h, buf.as_mut_ptr(), buf.len() as u32) } as usize;
     let p = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n]));
     p.parent().map(|d| d.to_path_buf())
+}
+
+/// The install root of a versioned install (`<root>\<version>\dvspell64.dll`, laid out by
+/// dvspell-update.exe): the folder above ours, when it holds `data\current`. None for a flat install.
+fn install_root() -> Option<std::path::PathBuf> {
+    let dir = module_dir()?;
+    let name = dir.file_name()?.to_string_lossy().into_owned();
+    if !name.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let root = dir.parent()?.to_path_buf();
+    root.join("data").join("current").is_file().then_some(root)
+}
+/// `root\data\<name>` where `root\data\current` holds `<name>` (a plain folder name).
+fn current_data_dir(root: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = std::fs::read_to_string(root.join("data").join("current")).ok()?;
+    let name = name.trim();
+    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) && name != "." && name != "..";
+    let d = root.join("data").join(name);
+    (plain && d.is_dir()).then_some(d)
 }
 
 fn trace_file() -> Option<&'static Mutex<std::fs::File>> {
