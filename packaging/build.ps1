@@ -5,18 +5,18 @@
    dist\DhivehiSpeller\        our own in-process speller (default)
      dvspell64.dll             Office speller DLL (CSAPI); engine + data built in
      dvspell_addin.dll         Word COM add-in (native): re-enables checking on Thaana marked Do not check spelling
-     dvspell_winspell.dll      Windows spell checker provider (Spell Checking API) for dv-MV
      dv-MV.lex                 organisation word list (LEX64)
      dvspell-register.exe      per-user registration (Active Setup stub)
      install.ps1, uninstall.ps1, licences
-     browser-policy.ps1        Edge/Chrome policies that turn on Divehi spell checking (run by install.ps1)
+   -WithWinSpell (opt-in, experimental; causes Defender ASR popups where Office child-process
+   blocking is on) also adds dvspell_winspell.dll and browser-policy.ps1.
 
    dist\DhivehiSpeller-bridge\ fallback: Tino Didriksen's bridge + our helper exe
      office32.dll, office64.dll   NOT built here and never committed: downloaded by
                                   fetch-tino-bridge.ps1 only with -WithBridge (licence pending)
      speller.ini, backend\dv-speller.exe, dvspell-register.exe, install/uninstall
 #>
-param([switch]$WithBridge)
+param([switch]$WithBridge, [switch]$WithWinSpell)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
@@ -27,11 +27,12 @@ try {
   $dist = Join-Path $root 'dist'
   Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
   $licences = "$root\LICENSE", "$root\data\NOTICE.md"
-  $scripts = "$PSScriptRoot\install.ps1", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\browser-policy.ps1", "$PSScriptRoot\install-user.ps1", "$PSScriptRoot\uninstall-user.ps1"
+  $scripts = "$PSScriptRoot\install.ps1", "$PSScriptRoot\uninstall.ps1", "$PSScriptRoot\install-user.ps1", "$PSScriptRoot\uninstall-user.ps1"
 
   $a = (New-Item -ItemType Directory -Force (Join-Path $dist 'DhivehiSpeller')).FullName
-  Copy-Item "$rel\dvspell64.dll", "$rel\dvspell_addin.dll", "$rel\dvspell_winspell.dll", "$rel\dvspell-register.exe", "$PSScriptRoot\dv-MV.lex" $a
+  Copy-Item "$rel\dvspell64.dll", "$rel\dvspell_addin.dll", "$rel\dvspell-register.exe", "$PSScriptRoot\dv-MV.lex" $a
   Copy-Item ($scripts + $licences) $a
+  if ($WithWinSpell) { Copy-Item "$rel\dvspell_winspell.dll", "$PSScriptRoot\browser-policy.ps1" $a }
 
   $b = (New-Item -ItemType Directory -Force (Join-Path $dist 'DhivehiSpeller-bridge')).FullName
   New-Item -ItemType Directory -Force (Join-Path $b 'backend') | Out-Null

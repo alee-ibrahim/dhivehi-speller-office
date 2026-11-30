@@ -9,12 +9,13 @@ in. No cloud service, no runtime to install. Office shares spellers across its
 apps, so the same install works in:
 
 - **Word**: as you type, right-click, F7.
-- **PowerPoint** and **Outlook** (Outlook uses Word's editor): as you type and right-click.
-- **Excel**: Review → Spelling (F7) only; Excel has no as-you-type checking for any language.
+- **PowerPoint** and **classic Outlook** (it uses Word's editor): as you type and right-click.
+- **Excel**: Review -> Spelling (F7) only; Excel has no as-you-type checking for any language.
+
+Browsers (Edge, Chrome) and the new Outlook for Windows are **not supported**.
 
 The optional add-in described below (fixing *Do not check spelling* marks and
-language tags) runs in Word only. It isn't system-wide: browsers, Teams and other Windows
-apps use the separate Windows spell checker.
+language tags) runs in Word only.
 
 > Unofficial. Not affiliated with, endorsed by or supported by Microsoft.
 > The speller interface was implemented from public sources only; see
@@ -39,62 +40,28 @@ On every document Word opens or creates it:
 It takes a few milliseconds on a normal document; the worst case seen, 114
 pages all marked *Do not check spelling*, takes about 2 seconds once, on open.
 
-## Outside Word: the Windows spellchecker
+## Not supported: browsers, new Outlook, other apps
 
-`dvspell_winspell.dll` is a Windows Spell Checking API provider for Divehi
-(dv-MV, dv), with the same engine. Apps that use the Windows spellchecker get
-Dhivehi checking from it:
+This is an Office-only speller. Supported: Word, PowerPoint, classic Outlook,
+and Excel (F7). **Edge, Chrome, the new Outlook for Windows (`olk.exe`), Teams
+and other non-Office apps are not supported.** Microsoft Editor, the new
+Outlook's proofing, has no Dhivehi, and Edge/Chrome only check a language this
+way through the Windows spell checking API.
 
-| App | Status |
-|---|---|
-| Microsoft Edge | works (red underlines and suggestions in text fields, with Dhivehi in Edge's spellcheck languages) |
-| Google Chrome | works the same way: on Windows, Chrome checks a language it has no Hunspell dictionary for with the Windows spellchecker |
-| New Outlook for Windows | not supported for Dhivehi (Microsoft Editor has no Dhivehi); use Word, classic Outlook, PowerPoint or Edge/Chrome |
-| Apps built on WebView2 (new Teams) | same engine as Edge; expected to work, not yet verified |
-| Notepad, RichEdit and XAML text boxes with spell checking on | use the same Windows API; not yet verified |
-| Word | checks Dhivehi with its own speller interface (`dvspell64.dll`); see the Defender note below |
-
-The installer registers it machine-wide (`HKLM`); the per-user install
-registers it for the current user (`HKCU`) and gives "ALL APPLICATION
-PACKAGES" read access to the folder, because Windows runs spell checker
-providers in a sandboxed host process (`MsSpellCheckingHost.exe`).
-
-Any process that opens the Windows spellchecker starts that host as soon as
-one third-party provider is registered, whatever the language. Office does
-this too (Word loads the Windows spell checking API, for example for its
-custom dictionary), although it checks Dhivehi with `dvspell64.dll`. Where
-the Microsoft Defender attack surface reduction rule "Block all Office
-applications from creating child processes"
-(`D4F940AB-401B-4EFC-AADC-AD5F3C50688A`) is in block mode, Defender blocks
-that start and shows "Action blocked" (event 1121, `WINWORD.EXE` ->
-`C:\Windows\System32\MsSpellCheckingHost.exe`). Word's own spelling, Dhivehi
-included, keeps working; only the notification is a nuisance. Windows has no
-per-app switch for spell checker providers, so the provider cannot hide from
-Office. Either add an ASR exclusion for
-`C:\Windows\System32\MsSpellCheckingHost.exe` (per rule, in the same policy
-that sets the rule), or leave the Windows provider out on those PCs (Word is
-unaffected; Edge and Chrome then do not check Dhivehi).
-
-Edge and Chrome only check Dhivehi when it is one of their spellcheck
-languages. The machine installer turns that on for every user with the
-browsers' `SpellcheckEnabled` and `SpellcheckLanguage` (`dv`) policies
-(`browser-policy.ps1`; `install.ps1 -NoBrowserPolicy` skips it). The language
-policy adds Dhivehi to the user's own spellcheck languages; existing policies
-are merged, and the uninstaller removes only what the installer added. Where
-Group Policy manages these settings, add `dv` to the GPO's "Enable specific
-spellcheck languages" list instead. With the per-user install, turn Dhivehi on
-in the browser's language settings.
-
-The new Outlook for Windows (`olk.exe`) is not supported for Dhivehi: Microsoft
-Editor, its proofing, has no Dhivehi, and WebView2 has no spellcheck policy. Use
-Word, classic Outlook, PowerPoint or Edge/Chrome instead.
-
-With several spellcheck languages, Edge and Chrome underline a word only when
-every language's speller reports it. So the provider reports words in other
-scripts (English, for example) as unknown, without suggestions, and the other
-language's speller decides them; numbers, codes, addresses, Arabic quotations
-and mixed Thaana/Latin tokens are still accepted. With Dhivehi as the only
-language of a Windows spell checking app, Latin words are underlined.
+`crates/dvspell-winspell` builds `dvspell_winspell.dll`, an experimental Windows
+Spell Checking API provider with the same engine. It is **off by default**,
+not in the default build folder, and not supported: once any third-party
+provider is registered, Windows starts `MsSpellCheckingHost.exe` for every app
+that opens the Windows spellchecker, Word included, and where the Defender
+attack surface reduction rule "Block all Office applications from creating
+child processes" (`D4F940AB-401B-4EFC-AADC-AD5F3C50688A`) is in block mode that
+causes an "Action blocked" popup (event 1121, `WINWORD.EXE` ->
+`MsSpellCheckingHost.exe`). To try it anyway: `packaginguild.ps1 -WithWinSpell`,
+then `install.ps1 -WithWinSpell` (machine) or `install-user.ps1 -WithWinSpell`
+(user); `-WithBrowserPolicy` additionally sets the Edge/Chrome `SpellcheckEnabled`
+/ `SpellcheckLanguage` (`dv`) policies (`browser-policy.ps1`). The uninstallers
+always remove the provider registration (HKLM/HKCU `Spelling\Spellers`) and, from
+the recorded marker, only the browser policy values the script added.
 
 ## What it checks
 
@@ -215,7 +182,7 @@ security allow them.
 | `crates/dvspell` | the engine (Thaana distance, rules, suggestions), data embedded |
 | `crates/dvspell-office` | `dvspell64.dll`, the Office speller |
 | `crates/dvspell-register` | `dvspell-register.exe`: per-user registration (speller + add-in); `--remove`, `--status` |
-| `crates/dvspell-winspell` | `dvspell_winspell.dll`, the Windows Spell Checking API provider (hand-declared COM, no dependencies) |
+| `crates/dvspell-winspell` | `dvspell_winspell.dll`, experimental opt-in Windows Spell Checking API provider, not in the default build (hand-declared COM, no dependencies) |
 | `crates/dvspell-addin` | `dvspell_addin.dll`, the Word add-in (IDTExtensibility2 + Word application events, hand-declared COM, no dependencies) |
 | `crates/dv-speller` | `dv-speller.exe`: backend for Tino Didriksen's office speller bridge (below) |
 | `crates/dvspell-tool` | accuracy report on your own text (`eval`), benchmark, direct DLL test |

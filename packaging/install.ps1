@@ -6,12 +6,14 @@
  - adds an Active Setup component, so every user gets the per-user Office
    registration (HKCU ...\Proofing Tools\1.0\Override\dv-MV) at their next logon;
  - registers the current user straight away;
- - registers the Windows spell checker provider and, unless -NoBrowserPolicy,
-   sets the Edge and Chrome policies that turn on Divehi spell checking for
-   every user (browser-policy.ps1; merged into existing policies).
- Undo: uninstall.ps1.
+ - Office only (Word, PowerPoint, classic Outlook; Excel via F7). Nothing else is touched.
+ - OPT-IN, EXPERIMENTAL: -WithWinSpell registers the Windows spell checker provider
+   (needs a build made with build.ps1 -WithWinSpell), -WithBrowserPolicy also sets the
+   Edge/Chrome spellcheck policies. Both cause Defender ASR "Action blocked" popups
+   where Office child-process blocking is on; not supported.
+ Undo: uninstall.ps1 (also removes the provider and browser policies if present).
 #>
-param([string]$Target = (Join-Path $env:ProgramFiles 'Dhivehi Speller'), [switch]$NoBrowserPolicy)
+param([string]$Target = (Join-Path $env:ProgramFiles 'Dhivehi Speller'), [switch]$WithWinSpell, [switch]$WithBrowserPolicy)
 $ErrorActionPreference = 'Stop'
 $Guid = '{64E3FEC7-9E73-412D-B3DA-C3746946D7FD}'
 $Version = '0,1,0,0'
@@ -29,7 +31,7 @@ if (Test-Path $addin) {
   New-Item -Force -Path 'HKLM:\SOFTWARE\Classes\DhivehiSpeller.Connect' -Value 'DhivehiSpeller.Connect' | Out-Null
   New-Item -Force -Path 'HKLM:\SOFTWARE\Classes\DhivehiSpeller.Connect\CLSID' -Value '{5870369D-956F-4F74-AE69-41A1EA61F28A}' | Out-Null
 }
-# Windows spell checker provider (dvspell_winspell.dll): Divehi in apps that use the
+# OPT-IN (-WithWinSpell) Windows spell checker provider (dvspell_winspell.dll): Divehi in apps that use the
 # Windows spellchecker (Edge, WebView2 apps). Registered as the Spell Checking API
 # documentation describes; HIVE is HKLM (all users) or HKCU (this user).
 function Register-DvWinSpell([string]$Hive, [string]$Dll) {
@@ -44,9 +46,10 @@ function Register-DvWinSpell([string]$Hive, [string]$Dll) {
   Set-ItemProperty "$($Hive):\SOFTWARE\Microsoft\Spelling\Spellers\DhivehiSpeller" 'CLSID' $clsid
 }
 $ws = Join-Path $Target 'dvspell_winspell.dll'
-if (Test-Path $ws) {
+if ($WithWinSpell -and (Test-Path $ws)) {
   Register-DvWinSpell 'HKLM' $ws
-  if (-not $NoBrowserPolicy) { & (Join-Path $Target 'browser-policy.ps1') }
+  $bp = Join-Path $Target 'browser-policy.ps1'
+  if ($WithBrowserPolicy -and (Test-Path $bp)) { & $bp }
 }
 $as = "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\$Guid"
 New-Item -Force -Path $as | Out-Null
