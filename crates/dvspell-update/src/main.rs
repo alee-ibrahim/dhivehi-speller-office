@@ -669,6 +669,8 @@ fn update(scope: Scope, root: &Path) -> Result<(), (i32, String)> {
     let cur = st.release.as_deref().and_then(parse_ver);
     if cur.is_some() && parse_ver(&m.version) <= cur {
         log!("up to date ({}; latest {})", st.release.as_deref().unwrap_or("?"), m.version);
+        // Old versions that were in use on an earlier run may be free now.
+        cleanup(scope, root, &st);
         return Ok(());
     }
     log!("update {} -> {} from {source}", st.release.as_deref().unwrap_or("?"), m.version);
