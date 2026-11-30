@@ -7,6 +7,8 @@
    into the install folder;
  - clears Word's DisabledItems entries that name the speller (current user);
  - removes the Edge/Chrome spellcheck policies that install.ps1 added (only those);
+ - removes the new Outlook logon Run value and, in every profile where Outlook is
+   closed, the Divehi entries outlook-spell.ps1 added;
  - removes the Active Setup component, its per-user markers and the install folder.
 #>
 param([string]$Target = (Join-Path $env:ProgramFiles 'Dhivehi Speller'))
@@ -65,6 +67,10 @@ Unregister-DvWinSpell 'HKLM' $Target
 # Edge/Chrome policies: only what browser-policy.ps1 recorded as its own.
 $bp = Join-Path $Target 'browser-policy.ps1'
 if (Test-Path $bp) { & $bp -Remove }
+# New Outlook: the logon Run value, then each profile's preferences (skipped where Outlook runs).
+Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'DhivehiSpellerOutlook' -ErrorAction SilentlyContinue
+$os = Join-Path $Target 'outlook-spell.ps1'
+if (Test-Path $os) { & $os -Remove -AllProfiles -StopBackgroundSync }
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\$Guid"
 $mcb = (Get-ItemProperty 'HKLM:\SOFTWARE\Classes\CLSID\{5870369D-956F-4F74-AE69-41A1EA61F28A}\InprocServer32' -ErrorAction SilentlyContinue).'(default)'
 if ($mcb -and ($mcb -replace '/', '\').ToLower().Contains($tgt)) {

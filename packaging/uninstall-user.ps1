@@ -17,6 +17,11 @@ function Unregister-DvWinSpell([string]$Hive, [string]$Folder) {
   }
 }
 Unregister-DvWinSpell 'HKCU' $Target
+# New Outlook: the logon Run value, then what outlook-spell.ps1 added (skipped while
+# Outlook runs: close it and run outlook-spell.ps1 -Remove).
+Remove-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'DhivehiSpellerOutlook' -ErrorAction SilentlyContinue
+$os = Join-Path $Target 'outlook-spell.ps1'
+if (Test-Path $os) { & $os -Remove -StopBackgroundSync }
 Set-Location $env:TEMP
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Target
 if (Test-Path $Target) { Write-Warning "$Target is in use: close Word and run this again." } else { "removed $Target" }

@@ -2,7 +2,8 @@
 .SYNOPSIS
  Per-user install, no administrator rights needed: copies the speller to
  "%LOCALAPPDATA%\Programs\DhivehiSpeller" and registers it for the current
- user only (HKCU). Restart Word afterwards. Undo: uninstall-user.ps1.
+ user only (HKCU). Restart Word afterwards. Also runs outlook-spell.ps1 now and
+ at every logon (HKCU Run value) for the new Outlook. Undo: uninstall-user.ps1.
 #>
 param([string]$Target = (Join-Path $env:LOCALAPPDATA 'Programs\DhivehiSpeller'))
 $ErrorActionPreference = 'Stop'
@@ -29,4 +30,8 @@ if (Test-Path $ws) {
   & icacls.exe $Target /grant '*S-1-15-2-1:(OI)(CI)RX' | Out-Null
   Register-DvWinSpell 'HKCU' $ws
 }
+# New Outlook (olk.exe): Divehi in its spelling languages, now and at every logon.
+$olk = 'conhost.exe --headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -StopBackgroundSync' -f (Join-Path $Target 'outlook-spell.ps1')
+New-ItemProperty -Force -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'DhivehiSpellerOutlook' -PropertyType String -Value $olk | Out-Null
+& (Join-Path $Target 'outlook-spell.ps1') -StopBackgroundSync
 Write-Host "Installed to $Target for $env:USERNAME. Restart Word, then set the text language to Divehi."

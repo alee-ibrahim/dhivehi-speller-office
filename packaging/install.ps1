@@ -6,6 +6,8 @@
  - adds an Active Setup component, so every user gets the per-user Office
    registration (HKCU ...\Proofing Tools\1.0\Override\dv-MV) at their next logon;
  - registers the current user straight away;
+ - runs outlook-spell.ps1 now and at every user's logon (HKLM Run value), which
+   adds Divehi to the new Outlook's spelling languages while Outlook is closed;
  - registers the Windows spell checker provider and, unless -NoBrowserPolicy,
    sets the Edge and Chrome policies that turn on Divehi spell checking for
    every user (browser-policy.ps1; merged into existing policies).
@@ -56,4 +58,10 @@ Set-ItemProperty $as -Name 'Version' -Value $Version
 Set-ItemProperty $as -Name 'StubPath' -Value ('"{0}"' -f (Join-Path $Target 'dvspell-register.exe'))
 New-ItemProperty $as -Name 'IsInstalled' -Value 1 -PropertyType DWord -Force | Out-Null
 & (Join-Path $Target 'dvspell-register.exe')
+# New Outlook (olk.exe): outlook-spell.ps1 adds Divehi to its spelling languages at
+# every user's logon (Outlook can put them back; Active Setup would run only once).
+# conhost --headless keeps the console window from showing.
+$olk = 'conhost.exe --headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -StopBackgroundSync' -f (Join-Path $Target 'outlook-spell.ps1')
+New-ItemProperty -Force -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'DhivehiSpellerOutlook' -PropertyType String -Value $olk | Out-Null
+& (Join-Path $Target 'outlook-spell.ps1') -StopBackgroundSync
 Write-Host "Installed to $Target; Active Setup $Guid v$Version"
