@@ -365,7 +365,13 @@ fn register_hive(prefix: &str, root: &Path, app: &Path) -> Result<(), String> {
     k.set_sz("LEX64", &root.join("dv-MV.lex").to_string_lossy())?;
     k.delete_value("DLL");
     k.delete_value("LEX");
-    let a = win::create(HKU, &format!("{prefix}{WORD_ADDIN}"))?;
+    // A per-user class of the add-in (old script install) would win over the machine class.
+    let uc = format!(r"{prefix}Software\Classes\CLSID\{ADDIN_CLSID}");
+    if win::open(HKU, &format!(r"{uc}\InprocServer32")).and_then(|k| k.sz("")).is_some_and(|p| inside(&p, root)) {
+        win::delete_tree(HKU, &uc);
+        win::delete_tree(HKU, &format!(r"{prefix}Software\Classes\{ADDIN_PROGID}"));
+    }
+    let a =win::create(HKU, &format!("{prefix}{WORD_ADDIN}"))?;
     a.set_sz("FriendlyName", "Dhivehi Speller")?;
     a.set_sz("Description", "Spell-checks Thaana text even where it is marked Do not check spelling")?;
     if a.dword("LoadBehavior").is_none() {
@@ -535,10 +541,78 @@ fn sync_org_words(scope: Scope, root: &Path) {
     }
 }
 
-fn ensure_lex(root: &Path) {
+/// `v3`, `v8`…: version folders of the old script installs (pilots), side by side in the root.
+fn is_legacy_dir(name: &str) -> bool {
+    name.len() > 1 && name.starts_with('v') && name[1..].bytes().all(|b| b.is_ascii_digit())
+}
+/// The old per-user install folder (install-user.ps1), without the space.
+fn old_user_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs").join("DhivehiSpeller"))
+}
+
+fn ensure_lex(scope: Scope, root: &Path) {
     let lex = root.join("dv-MV.lex");
-    if !lex.exists() {
-        let _ = std::fs::write(&lex, "# Organisation word list for the Dhivehi speller: one word per line.\r\n# This file is kept when the speller updates.\r\n");
+    if lex.exists() {
+        return;
+    }
+    // Take over the word list of an old script install when it holds any words.
+    let mut dirs: Vec<PathBuf> = vec![root.to_path_buf()];
+    if scope == Scope::User {
+        dirs.extend(old_user_dir());
+    }
+    let mut candidates = Vec::new();
+    for d in &dirs {
+        candidates.push(d.join("dv-MV.lex"));
+        let mut vs: Vec<(u32, PathBuf)> = std::fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                (is_legacy_dir(&n) && e.path().is_dir()).then(|| (n[1..].parse().unwrap_or(0), e.path().join("dv-MV.lex")))
+            })
+            .collect();
+        vs.sort();
+        candidates.extend(vs.into_iter().rev().map(|(_, p)| p));
+    }
+    for c in candidates {
+        let Ok(b) = std::fs::read(&c) else { continue };
+        if decode_text(&b).lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')) && std::fs::write(&lex, &b).is_ok() {
+            log!("organisation word list taken over from {}", c.display());
+            return;
+        }
+    }
+    let _ = std::fs::write(&lex, "# Organisation word list for the Dhivehi speller: one word per line.\r\n# This file is kept when the speller updates.\r\n");
+}
+
+/// Registrations of the old script installs that the new layout does not rewrite: the opt-in
+/// Windows spell checker provider and the old new-Outlook logon value. Removed only when they
+/// point into this install root or the old per-user folder.
+fn remove_legacy_registrations(scope: Scope, root: &Path) {
+    const WS_CLSID: &str = r"Software\Classes\CLSID\{1293F93D-24AA-416C-AA0F-061234751878}";
+    const WS_SPELLER: &str = r"Software\Microsoft\Spelling\Spellers\DhivehiSpeller";
+    let mut roots = vec![root.to_path_buf()];
+    if scope == Scope::User {
+        roots.extend(old_user_dir());
+    }
+    let ours = |p: &str| roots.iter().any(|r| inside(p, r));
+    let mut hives: Vec<(HKEY, String)> = vec![(scope.hive(), String::new())];
+    if scope == Scope::Machine {
+        hives.extend(loaded_user_hives().into_iter().map(|s| (HKU, format!("{s}\\"))));
+    }
+    for (h, prefix) in hives {
+        let c = format!("{prefix}{WS_CLSID}");
+        if win::open(h, &format!(r"{c}\InprocServer32")).and_then(|k| k.sz("")).is_some_and(|p| ours(&p)) {
+            win::delete_tree(h, &c);
+            win::delete_tree(h, &format!("{prefix}{WS_SPELLER}"));
+            log!("removed old Windows spell checker registration ({prefix}{WS_CLSID})");
+        }
+        if let Some(k) = win::open_rw(h, &format!(r"{prefix}Software\Microsoft\Windows\CurrentVersion\Run")) {
+            if k.sz("DhivehiSpellerOutlook").is_some() {
+                k.delete_value("DhivehiSpellerOutlook");
+                log!("removed old Run value DhivehiSpellerOutlook ({prefix})");
+            }
+        }
     }
 }
 
@@ -553,7 +627,9 @@ fn apply(scope: Scope, root: &Path, m: &Manifest, entries: &[(String, Vec<u8>)])
     if !newer {
         if let Some(app) = &current_app {
             log!("{} is installed; {} is not newer. Checking the registrations.", st.release.as_deref().unwrap_or("?"), m.version);
-            return register(scope, root, app);
+            register(scope, root, app)?;
+            cleanup(scope, root, &st);
+            return Ok(());
         }
     }
     std::fs::create_dir_all(root.join("data")).map_err(|e| format!("cannot create {}: {e}", root.display()))?;
@@ -569,7 +645,7 @@ fn apply(scope: Scope, root: &Path, m: &Manifest, entries: &[(String, Vec<u8>)])
         log!("{}: program files in {}", m.version, dir.display());
     }
     let ddir = write_folder(&root.join("data"), &m.version, &data)?;
-    ensure_lex(root);
+    ensure_lex(scope, root);
     let new_app = if same_app { current_app.clone().unwrap() } else { root.join(&m.version) };
     register(scope, root, &new_app)?;
     write_text_atomic(&root.join("data").join("current"), &m.version)?;
@@ -594,11 +670,14 @@ fn apply(scope: Scope, root: &Path, m: &Manifest, entries: &[(String, Vec<u8>)])
 /// Deletes versions other than the active and the previous one, and old flat-install files,
 /// where nothing has them open; anything in use is left for the next run.
 fn cleanup(scope: Scope, root: &Path, st: &State) {
+    remove_legacy_registrations(scope, root);
     let keep = |dir: &Path, a: &Option<String>, b: &Option<String>| {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let is_root = dir == root;
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let versioned = parse_ver(&name).is_some() || name.starts_with(".tmp-");
+            // Old script installs' v3…v8 folders: nothing points at them once registered here.
+            let versioned = parse_ver(&name).is_some() || name.starts_with(".tmp-") || (is_root && is_legacy_dir(&name));
             if !versioned || !e.path().is_dir() || a.as_deref() == Some(name.as_str()) || b.as_deref() == Some(name.as_str()) {
                 continue;
             }
@@ -621,12 +700,15 @@ fn cleanup(scope: Scope, root: &Path, st: &State) {
     let _ = std::fs::remove_dir_all(root.join("backend"));
     // Old per-user flat install (install-user.ps1), once Word no longer points at it.
     if scope == Scope::User {
-        if let Some(old) = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs").join("DhivehiSpeller")) {
+        if let Some(old) = old_user_dir() {
             let used = win::open(HKCU, OVERRIDE).and_then(|k| k.sz("DLL64")).is_some_and(|p| inside(&p, &old));
             if old.is_dir() && !used {
                 unregister_hive(HKCU, "", &old);
                 if std::fs::remove_dir_all(&old).is_ok() {
                     log!("removed old per-user install {}", old.display());
+                } else {
+                    let left: Vec<String> = std::fs::read_dir(&old).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+                    log!("old per-user install {} partly in use, kept for a later run: {}", old.display(), left.join(", "));
                 }
             }
         }
@@ -893,6 +975,8 @@ mod tests {
             assert_eq!(parse_ver(bad), None, "{bad}");
         }
         assert_eq!(as_version("0.9.1"), "1,0,9,1");
+        assert!(is_legacy_dir("v8") && is_legacy_dir("v10"));
+        assert!(!is_legacy_dir("v") && !is_legacy_dir("data") && !is_legacy_dir("v8x") && !is_legacy_dir("0.1.0"));
     }
 
     #[test]
