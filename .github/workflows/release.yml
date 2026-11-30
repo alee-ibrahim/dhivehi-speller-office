@@ -1,0 +1,109 @@
+# Builds and publishes a release: zip + manifest.json + manifest.json.minisig + two MSIs.
+#
+# Runner: windows-latest. The outputs are Windows DLLs/EXEs and MSIs (WiX), so this is a
+# Windows-only build, which is the documented exception to the Linux devbox runners.
+#
+# Tag vN.N.N        -> signed GitHub Release (fails if the signing secret is missing).
+#                      When nothing but data/ changed since the previous release tag, the program
+#                      files are taken from the previous release zip unchanged, so the updater does a
+#                      data-only update (no DLL swap).
+# workflow_dispatch -> unsigned test build, uploaded as a workflow artifact only (never installable
+#                      by the updater, which requires the signature).
+#
+# Signing key: repository secret MINISIGN_SECRET_KEY = the minisign secret key file (unencrypted,
+# minisign -G -W). The master copy is kept outside GitHub; see README "Releases and signing".
+name: release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version of the test build (N.N.N)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      MISE_ENV: release
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@v5
+
+      - name: Rust GNU toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
+
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'push') { $v = '${{ github.ref_name }}'.TrimStart('v') } else { $v = '${{ inputs.version }}' }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "bad version '$v'" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          # Stamp the crate version (the updater reports it).
+          (Get-Content Cargo.toml -Raw) -replace '(?m)^version = "[^"]+"', "version = `"$v`"" | Set-Content Cargo.toml -NoNewline
+
+      - name: Test
+        shell: pwsh
+        run: mise exec -- cargo test --release --workspace
+
+      - name: Data-only release?
+        id: reuse
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $prev = git describe --tags --abbrev=0 --match 'v*.*.*' "${{ github.ref_name }}^" 2>$null
+          if (-not $prev) { "zip=" >> $env:GITHUB_OUTPUT; exit 0 }
+          git diff --quiet $prev HEAD -- crates Cargo.toml Cargo.lock rust-toolchain.toml mise.toml packaging/minisign.pub
+          if ($LASTEXITCODE -ne 0) { "zip=" >> $env:GITHUB_OUTPUT; exit 0 }
+          $pv = $prev.TrimStart('v')
+          gh release download $prev --pattern "dhivehi-speller-office-$pv.zip" --pattern manifest.json --pattern manifest.json.minisig --dir prev
+          if ($LASTEXITCODE -ne 0) { "zip=" >> $env:GITHUB_OUTPUT; exit 0 }
+          minisign -V -p packaging/minisign.pub -m prev/manifest.json
+          if ($LASTEXITCODE -ne 0) { throw "previous release $prev does not verify" }
+          $m = Get-Content prev/manifest.json -Raw | ConvertFrom-Json
+          if ((Get-FileHash -Algorithm SHA256 "prev/$($m.zip.name)").Hash.ToLower() -ne $m.zip.sha256) { throw "previous zip checksum" }
+          Write-Host "program files unchanged since $prev: data-only release"
+          "zip=prev/$($m.zip.name)" >> $env:GITHUB_OUTPUT
+
+      - name: Package and sign
+        shell: pwsh
+        env:
+          MINISIGN_SECRET_KEY: ${{ github.event_name == 'push' && secrets.MINISIGN_SECRET_KEY || '' }}
+        run: |
+          $a = @{ Version = '${{ steps.v.outputs.version }}' }
+          if ('${{ steps.reuse.outputs.zip }}') { $a.ReuseAppFrom = '${{ steps.reuse.outputs.zip }}' }
+          ./packaging/release.ps1 @a
+          if ('${{ github.event_name }}' -eq 'push' -and -not (Test-Path dist/release/manifest.json.minisig)) {
+            throw 'no signature: set the MINISIGN_SECRET_KEY secret (README "Releases and signing")'
+          }
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $v = '${{ steps.v.outputs.version }}'
+          $notes = "Install: dhivehi-speller-office-$v-machine.msi (all users, admin; GPO/Intune) or dhivehi-speller-office-$v-user.msi (just you, no admin). Installed copies update themselves; manifest.json.minisig is checked against the key built into the updater."
+          gh release create "v$v" (Get-ChildItem dist/release -File).FullName --title "Dhivehi Speller $v" --notes $notes
+
+      - name: Upload test build
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dhivehi-speller-office-${{ steps.v.outputs.version }}-unsigned
+          path: dist/release/

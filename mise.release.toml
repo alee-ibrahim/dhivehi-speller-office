@@ -1,0 +1,7 @@
+# Release-only tools (MISE_ENV=release; .github/workflows/release.yml), on top of mise.toml.
+#   WiX 7.0.1  github.com/wixtoolset/wix/releases (2026-10-26), latest stable; builds the MSIs.
+#              A .NET tool: needs the .NET SDK and a NuGet source (the GitHub Windows runners have both).
+#              WiX binaries come under the Open Source Maintenance Fee EULA (a fee only for
+#              revenue-generating users); packaging/wix/build-msi.ps1 passes -acceptEula wix7.
+[tools]
+"dotnet:wix" = "7.0.1"

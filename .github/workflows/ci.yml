@@ -1,0 +1,37 @@
+# Build and test on every push and pull request, and keep an unsigned test package
+# (zip, manifest, MSIs; version 0.0.<run number>) as a workflow artifact.
+# Runner: windows-latest. The speller is Windows-only (Office DLLs, Win32 APIs, WiX MSIs),
+# which is the documented exception to the Linux devbox runners.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      MISE_ENV: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - name: Rust GNU toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
+      - name: Test
+        shell: pwsh
+        run: mise exec -- cargo test --release --workspace
+      - name: Package (unsigned)
+        shell: pwsh
+        run: ./packaging/release.ps1 -Version "0.0.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-package-0.0.${{ github.run_number }}
+          path: dist/release/
+          retention-days: 14
