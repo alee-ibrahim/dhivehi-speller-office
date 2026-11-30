@@ -12,11 +12,13 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <?if $(var.Scope) = "machine" ?>
     <?define UpgradeCode = "{625B1F9A-3FF4-4DC9-8D05-1FECDE8FDA00}" ?>
+    <?define ComponentGuid = "{A6779863-5CAB-4700-B607-9F0FAD4A534D}" ?>
     <?define PackageScope = "perMachine" ?>
     <?define Flag = "--machine" ?>
     <?define Impersonate = "no" ?>
   <?else?>
     <?define UpgradeCode = "{1CC8DF47-D78E-4FDB-912F-7DE301E74D93}" ?>
+    <?define ComponentGuid = "{40967D91-21B5-4F70-AE1D-02C07DCEE278}" ?>
     <?define PackageScope = "perUser" ?>
     <?define Flag = "--user" ?>
     <?define Impersonate = "yes" ?>
@@ -47,7 +49,9 @@
     </StandardDirectory>
     <?endif?>
 
-    <Component Id="Setup" Directory="SETUPDIR">
+    <!-- Fixed GUID: the files are unversioned (no version resource), so WiX cannot derive one.
+         Every release is a major upgrade that removes the old product first. -->
+    <Component Id="Setup" Directory="SETUPDIR" Guid="$(var.ComponentGuid)">
       <?if $(var.Scope) = "machine" ?>
       <File Id="UpdaterExe" Source="$(var.PayloadDir)\dvspell-update.exe" KeyPath="yes" />
       <?else?>
