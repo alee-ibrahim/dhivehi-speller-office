@@ -52,6 +52,12 @@ const LEGACY_FILES: [&str; 14] = [
     "uninstall-user.ps1", "browser-policy.ps1", "outlook-spell.ps1", "LICENSE", "NOTICE.md", "speller.ini", "trace.on",
 ];
 
+/// The build of the program files this updater installs. Office on Windows on Arm runs as
+/// Arm64EC, so the ARM64 build is Arm64EC (`arm64ec-pc-windows-msvc`); its DLLs load into Word
+/// natively. The manifest's top-level `zip`/`files` are the x64 build (what updaters before
+/// 0.2.0 read); other builds are sections named after them (`"arm64": {"zip", "files"}`).
+const ARCH: &str = if cfg!(any(target_arch = "arm64ec", target_arch = "aarch64")) { "arm64" } else { "x64" };
+
 const MAX_MANIFEST: usize = 1 << 20;
 const MAX_ZIP: usize = 64 << 20;
 const MAX_WORDLIST: usize = 8 << 20;
@@ -207,17 +213,25 @@ fn is_hex64(s: &str) -> bool {
 }
 
 fn parse_manifest(bytes: &[u8]) -> Result<Manifest, String> {
+    parse_manifest_for(bytes, ARCH)
+}
+
+fn parse_manifest_for(bytes: &[u8], arch: &str) -> Result<Manifest, String> {
     let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("manifest is not JSON: {e}"))?;
     if v["product"].as_str() != Some(PRODUCT) {
         return Err("manifest is for another product".into());
     }
     let version = v["version"].as_str().filter(|s| parse_ver(s).is_some()).ok_or("manifest version is not N.N.N")?.to_string();
-    let zip = &v["zip"];
+    let b = if arch == "x64" { &v } else { &v[arch] };
+    if !b.is_object() {
+        return Err(format!("release {version} has no {arch} build"));
+    }
+    let zip = &b["zip"];
     let zip_name = zip["name"].as_str().filter(|n| plain_name(n)).ok_or("bad zip name in manifest")?.to_string();
     let zip_size = zip["size"].as_u64().filter(|&n| n > 0 && n as usize <= MAX_ZIP).ok_or("bad zip size in manifest")? as usize;
     let zip_sha256 = zip["sha256"].as_str().filter(|s| is_hex64(s)).ok_or("bad zip sha256 in manifest")?.to_string();
     let mut files = Vec::new();
-    for (name, sha) in v["files"].as_object().ok_or("manifest has no files")? {
+    for (name, sha) in b["files"].as_object().ok_or("manifest has no files")? {
         let sha = sha.as_str().filter(|s| is_hex64(s)).ok_or_else(|| format!("bad sha256 for {name}"))?;
         if !valid_file_name(name) {
             return Err(format!("bad file name in manifest: {name}"));
@@ -889,7 +903,7 @@ fn status(scope: Scope, root: &Path) {
     println!("auto-update  {}", if policy_dword(scope, "AutoUpdate") == Some(0) { "off (policy)" } else { "on" });
     println!("org list     {}", policy_sz(scope, "OrgWordList").unwrap_or_else(|| "-".into()));
     println!("task         {}", task_name(scope));
-    println!("updater      {}", env!("CARGO_PKG_VERSION"));
+    println!("updater      {} ({ARCH})", env!("CARGO_PKG_VERSION"));
 }
 
 // ---------------------------------------------------------------- main
@@ -948,7 +962,7 @@ fn main() {
         std::process::exit(if cmd == "update" { 0 } else { 1 });
     }
     open_log(&root);
-    log!("dvspell-update {} {cmd} ({scope:?})", env!("CARGO_PKG_VERSION"));
+    log!("dvspell-update {} {cmd} ({scope:?}, {ARCH})", env!("CARGO_PKG_VERSION"));
     let r = match cmd {
         "install" => {
             let from = value("--from").map(PathBuf::from).unwrap_or_else(exe_dir);
@@ -992,6 +1006,35 @@ mod tests {
     fn signature_rejected() {
         assert!(PUBLIC_KEY.lines().count() >= 2);
         assert!(verify_signature(b"{}", b"not a signature").is_err());
+    }
+
+    #[test]
+    fn manifest_per_arch() {
+        let h = |c: char| c.to_string().repeat(64);
+        let mut files = serde_json::Map::new();
+        for n in APP_REQUIRED.iter().map(|s| s.to_string()).chain(DATA_REQUIRED.iter().map(|s| format!("data/{s}"))) {
+            files.insert(n, h('a').into());
+        }
+        let mut arm_files = files.clone();
+        arm_files.insert("dvspell64.dll".into(), h('b').into());
+        let m = serde_json::json!({
+            "product": PRODUCT, "version": "0.2.0",
+            "zip": { "name": "dhivehi-speller-office-0.2.0.zip", "size": 10, "sha256": h('c') },
+            "files": files,
+            "arm64": { "zip": { "name": "dhivehi-speller-office-0.2.0-arm64.zip", "size": 11, "sha256": h('d') }, "files": arm_files },
+        });
+        let b = serde_json::to_vec(&m).unwrap();
+        let x = parse_manifest_for(&b, "x64").unwrap();
+        assert_eq!((x.zip_name.as_str(), x.zip_size), ("dhivehi-speller-office-0.2.0.zip", 10));
+        let a = parse_manifest_for(&b, "arm64").unwrap();
+        assert_eq!((a.zip_name.as_str(), a.zip_size), ("dhivehi-speller-office-0.2.0-arm64.zip", 11));
+        assert!(a.files.iter().any(|(n, s)| n == "dvspell64.dll" && *s == h('b')));
+        // A release without an ARM64 build: x64 still parses, ARM64 says so.
+        let mut old = m.clone();
+        old.as_object_mut().unwrap().remove("arm64");
+        let b = serde_json::to_vec(&old).unwrap();
+        assert!(parse_manifest_for(&b, "x64").is_ok());
+        assert!(matches!(parse_manifest_for(&b, "arm64"), Err(e) if e.contains("no arm64 build")));
     }
 
     #[test]
