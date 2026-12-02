@@ -1034,7 +1034,7 @@ mod tests {
         old.as_object_mut().unwrap().remove("arm64");
         let b = serde_json::to_vec(&old).unwrap();
         assert!(parse_manifest_for(&b, "x64").is_ok());
-        assert!(parse_manifest_for(&b, "arm64").unwrap_err().contains("no arm64 build"));
+        assert!(matches!(parse_manifest_for(&b, "arm64"), Err(e) if e.contains("no arm64 build")));
     }
 
     #[test]
