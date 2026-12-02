@@ -96,6 +96,8 @@ pub struct DvSpeller {
     reduce_named: FxHashMap<Word, Word>,
     /// Non-standard month spelling -> official.
     months: FxHashMap<Word, Word>,
+    /// House number spellings (data/dba-spelling.tsv `house-number`): 80 އަށްޑިހަ, 200 ދުއިސައްތަ.
+    house_numbers: FxHashMap<Word, Word>,
     /// Rule 3: ޚ/ޣ dropped -> the headword with them.
     nodrop: FxHashMap<Word, Word>,
     /// Rule 5's table: dotted letter -> plain letter (ޜ -> ޝ by default).
@@ -262,6 +264,7 @@ impl DvSpeller {
         // Other word-level DBA spelling rules (data/dba-spelling.tsv).
         let mut reduce_named: FxHashMap<Word, Word> = FxHashMap::default();
         let mut months: FxHashMap<Word, Word> = FxHashMap::default();
+        let mut house_numbers: FxHashMap<Word, Word> = FxHashMap::default();
         let mut fold5: Vec<(Ch, Ch)> = Vec::new();
         let mut zhe_z: Vec<(Word, Word)> = Vec::new();
         let mut named5: FxHashMap<Word, Word> = FxHashMap::default();
@@ -281,6 +284,9 @@ impl DvSpeller {
                 }
                 "month" => {
                     months.insert(from, to);
+                }
+                "house-number" => {
+                    house_numbers.insert(from, to);
                 }
                 "fold5" if from.len() == 1 && to.len() == 1 => fold5.push((from[0], to[0])),
                 "zhe-z" => zhe_z.push((from, to)),
@@ -339,6 +345,7 @@ impl DvSpeller {
             raw_heads,
             reduce_named,
             months,
+            house_numbers,
             nodrop,
             fold5,
             zhe_z,
@@ -724,6 +731,9 @@ impl DvSpeller {
                 return Some((d, Rule::KeepDhivehiSounds));
             }
         }
+        if let Some(s) = self.house_number(w) {
+            return Some((s, Rule::HouseNumber));
+        }
         if let Some(s) = self.number_apart(w) {
             return Some((s, Rule::NumberApart));
         }
@@ -774,6 +784,21 @@ impl DvSpeller {
             false
         };
         ok.then_some(plain)
+    }
+
+    /// House number spellings: ދުވިސައްތަ -> ދުއިސައްތަ (200), އައްޑިހަ -> އަށްޑިހަ (80),
+    /// also with an ending (ދުވިސައްތައަށް) or the ordinal ވަނަ (އައްޑިހަވަނަ).
+    fn house_number(&self, w: &[Ch]) -> Option<Vec<Ch>> {
+        if let Some(t) = lookup_inflected(&self.house_numbers, w) {
+            return Some(t);
+        }
+        let vana = u("ވަނަ");
+        if ends_with(w, &vana) && w.len() > vana.len() {
+            let mut t = lookup_inflected(&self.house_numbers, &w[..w.len() - vana.len()])?;
+            t.extend_from_slice(&vana);
+            return Some(t);
+        }
+        None
     }
 
     /// Word division 2024 §5(ށ): each number word is written apart. Only a count
@@ -900,6 +925,8 @@ pub enum Rule {
     ParticleApart,
     /// Word division 2024 §5(ށ): each number word apart (ދެ ހާސް).
     NumberApart,
+    /// House number spellings: 80 is އަށްޑިހަ, 200 is ދުއިސައްތަ (Radheef lists both 80 forms).
+    HouseNumber,
     /// Thikijehi rule 11: ު, not a sukun, on ޢ / ޣ inside an Arabic word (މަޢުލޫމާތު).
     SukunAsUbufili,
     /// Thikijehi rule 9: plain where Radheef gives the word plain and the plain spelling is far more common (އަދަދު, not ޢަދަދު).
@@ -916,6 +943,7 @@ impl Rule {
             Rule::MonthName => "month-official",
             Rule::ParticleApart => "division-6sh-particle-apart",
             Rule::NumberApart => "division-5sh-number-apart",
+            Rule::HouseNumber => "house-number",
             Rule::SukunAsUbufili => "thikijehi-11-ubufili",
             Rule::PlainStandard => "thikijehi-9-plain-standard",
         }

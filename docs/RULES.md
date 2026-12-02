@@ -38,6 +38,7 @@ Each flagged word comes with the correct form first.
 - Official month spellings (ޑިސެމްބަރު becomes ޑިސެންބަރު).
 - Particles that always stand apart: ވެސް, ނަމަވެސް, ނަމަ, ފަދަ, ޓަކައި, ފިޔަވައި, މެނުވީ, ކަހަލަ, ނުވަތަ, އެކަމަކު, and އެކު after -ާ / -ާއި (އަހަރުވެސް becomes އަހަރު ވެސް, ވާނަމަ becomes ވާ ނަމަ, ކަމާއެކު becomes ކަމާ އެކު; word division §6(ށ)).
 - Number words written apart (ދެހާސް becomes ދެ ހާސް; §5(ށ)).
+- House number spellings (not an Academy rule): 80 is އަށްޑިހަ (not އައްޑިހަ; Radheef lists both) and 200 is ދުއިސައްތަ (not ދުވިސައްތަ), with endings and ވަނަ too.
 
 **Typing slips**
 

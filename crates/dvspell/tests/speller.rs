@@ -185,6 +185,12 @@ fn dba_rules() {
         ("ދެހާސްވަނަ", "ދެ ހާސްވަނަ", Rule::NumberApart),
         ("ފަސްސަތޭކަ", "ފަސް ސަތޭކަ", Rule::NumberApart),
         ("ހަތަރުލައްކަ", "ހަތަރު ލައްކަ", Rule::NumberApart),
+        // house number spellings: 80 is އަށްޑިހަ, 200 is ދުއިސައްތަ (also inflected)
+        ("އައްޑިހަ", "އަށްޑިހަ", Rule::HouseNumber),
+        ("އައްޑިހަވަނަ", "އަށްޑިހަވަނަ", Rule::HouseNumber),
+        ("ދުވިސައްތަ", "ދުއިސައްތަ", Rule::HouseNumber),
+        ("ދުވިސައްތައަށް", "ދުއިސައްތައަށް", Rule::HouseNumber),
+        ("ދުވިސައްތަވަނަ", "ދުއިސައްތަވަނަ", Rule::HouseNumber),
         // rule 9: plain where Radheef gives the word plain and the plain spelling is far more common
         ("ޢަދަދު", "އަދަދު", Rule::PlainStandard),
         ("ޢަދަދުތައް", "އަދަދުތައް", Rule::PlainStandard),
@@ -200,7 +206,7 @@ fn dba_rules() {
     for w in ["ގައުމު", "ހަގީގަތް", "ޚިޔާލު", "ހަބަރު", "ޚަބަރު", "ޑިސެންބަރު", "މެއި", "އެއްވެސް", "ނަމަވެސް", "ގާނޫނު", "ޤާނޫނު", "ހައްގު", "ޙައްޤު", "ނާޡިމް", "ރަމަޟާން", "އިޝޫ",
         // new in 2024: single-word numbers stay whole; Radheef one-word forms; rule 8's two words;
         // އެކު only after the comitative; a sukun headword; ޝ and ޒ spellings as the book writes them
-        "ދުވިސައްތަ", "ހާހާ", "ފަސްދޮޅަސް", "ހަތްދިހަ", "ހާސް", "ސަތޭކަ", "އެހެންނަމަވެސް", "އަދިވެސް", "ނުވަތަ", "އެކަމަކު", "ނަމަ",
+        "ދުއިސައްތަ", "އަށްޑިހަ", "ހާހާ", "ފަސްދޮޅަސް", "ހަތްދިހަ", "ހާސް", "ސަތޭކަ", "އެހެންނަމަވެސް", "އަދިވެސް", "ނުވަތަ", "އެކަމަކު", "ނަމަ",
         "ވަސީލަތް", "ވަޞީލަތް", "ވަޢްޟު", "ޑިވިޝަން", "ޓެލެވިޒަން", "މަޢުލޫމާތު",
         // rule 9 only where the plain spelling is far more common: both spellings in common use stay
         "ޝަރީޢަތް", "ޝަރީއަތް", "ޤާނޫނުތަކާއި", "ފުރުޞަތު", "އަދަދު", "އަދަދުތައް"] {
