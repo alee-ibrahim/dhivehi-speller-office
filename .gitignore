@@ -4,3 +4,5 @@
 *.log
 /results
 
+/macos/build
+/macos/dvspell-ffi/target
