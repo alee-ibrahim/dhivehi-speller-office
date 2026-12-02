@@ -1,7 +1,8 @@
 # Build and test on every push and pull request, and keep an unsigned test package
 # (zip, manifest, MSIs; version 0.0.<run number>) as a workflow artifact.
 # Runner: windows-latest. The speller is Windows-only (Office DLLs, Win32 APIs, WiX MSIs),
-# which is the documented exception to the Linux devbox runners.
+# which is the documented exception to the Linux devbox runners. The ARM64 (Arm64EC) build is
+# cross-compiled on this x64 runner (see release.yml); its tests run on x64 only.
 name: ci
 
 on:
@@ -23,7 +24,9 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Rust GNU toolchain
         shell: pwsh
-        run: rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
+        run: |
+          rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
+          rustup target add arm64ec-pc-windows-msvc --toolchain 1.100.1-x86_64-pc-windows-gnu
       - name: Test
         shell: pwsh
         run: mise exec -- cargo test --release --workspace

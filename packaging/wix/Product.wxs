@@ -1,5 +1,6 @@
 <!--
-  Dhivehi Speller MSI (WiX 7). Built twice by build-msi.ps1:
+  Dhivehi Speller MSI (WiX 7). Built per scope and per build by packaging/release.ps1
+  (wix -arch x64, or -arch arm64 for the Arm64EC build used on Windows on Arm):
     -d Scope=machine  per-machine, %ProgramFiles%\Dhivehi Speller (GPO software installation, Intune, SCCM)
     -d Scope=user     per-user, no administrator rights, %LOCALAPPDATA%\Programs\Dhivehi Speller
 

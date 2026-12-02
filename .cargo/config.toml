@@ -1,0 +1,4 @@
+# ARM64 build (Arm64EC, for Office on Windows on Arm): link the C runtime statically, so the
+# DLLs and EXEs need no Visual C++ runtime on the PC, like the x64 (GNU) build.
+[target.arm64ec-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

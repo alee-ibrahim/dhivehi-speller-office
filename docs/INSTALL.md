@@ -6,14 +6,18 @@ Contents: [Which installer](#which-installer) · [Per-user install](#per-user-in
 
 ## Which installer
 
-Every [release](https://github.com/alee-ibrahim/dhivehi-speller-office/releases/latest) has two installers. Both give the same speller and the same add-in.
+Every [release](https://github.com/alee-ibrahim/dhivehi-speller-office/releases/latest) has two installers per processor type. They all give the same speller and the same add-in.
 
 | File | For | Needs admin | Installs to |
 |---|---|---|---|
 | `dhivehi-speller-office-<version>-user.msi` | one person | no | `%LOCALAPPDATA%\Programs\Dhivehi Speller` |
 | `dhivehi-speller-office-<version>-machine.msi` | every user of the PC; GPO, Intune, SCCM | yes | `%ProgramFiles%\Dhivehi Speller` |
+| `dhivehi-speller-office-<version>-arm64-user.msi` | as `-user.msi`, on Windows 11 on Arm | no | as above |
+| `dhivehi-speller-office-<version>-arm64-machine.msi` | as `-machine.msi`, on Windows 11 on Arm | yes | as above |
 
 Requirements: Windows 10 or 11 (64-bit) and 64-bit Microsoft Office or Microsoft 365. The speller works in Word, PowerPoint and classic Outlook (as you type), and in Excel with F7 only.
+
+**Windows on Arm** (Snapdragon PCs, `System type: ARM-based processor` in Settings > System > About): use the `-arm64` installers. Microsoft 365 on these PCs is 64-bit and runs as Arm64EC; the ARM64 build is Arm64EC too, so the speller runs natively inside Word. The x64 installers also work there, under emulation, but are slower. In a mixed fleet, pick the MSI by `PROCESSOR_ARCHITECTURE` (`AMD64` or `ARM64`) in `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`. Each install updates itself with the build of its own type.
 
 Do not install both on the same PC.
 
@@ -168,7 +172,7 @@ The task still runs but only syncs the [word list](#organisation-word-list). You
    reg add "HKLM\SOFTWARE\Policies\Dhivehi Speller" /v UpdateSource /t REG_SZ /d "\\fileserver\share\dhivehi-releases" /f
    ```
 
-   The folder (or an `https://` base URL) must hold the files of one release, unchanged: `manifest.json`, `manifest.json.minisig` and `dhivehi-speller-office-<version>.zip`. The signature check is the same as for GitHub, so a mirror cannot serve anything that was not signed by the release key. To roll the organisation forward, replace the three files with those of the next release.
+   The folder (or an `https://` base URL) must hold the files of one release, unchanged: `manifest.json`, `manifest.json.minisig`, `dhivehi-speller-office-<version>.zip` and, for ARM64 PCs, `dhivehi-speller-office-<version>-arm64.zip`. The signature check is the same as for GitHub, so a mirror cannot serve anything that was not signed by the release key. To roll the organisation forward, replace the three files with those of the next release.
 
 **No internet, or a proxy.**
 

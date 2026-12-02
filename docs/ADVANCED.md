@@ -110,20 +110,26 @@ Trace mode, for debugging: a file named `trace.on` next to `dvspell64.dll` or `d
 
 ## Release process
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on a tag `vN.N.N` on a Windows runner (the outputs are Windows binaries and MSIs). It tests, builds, writes the zip and `manifest.json`, signs the manifest with minisign, and publishes the zip, manifest, signature and both MSIs as a GitHub Release.
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on a tag `vN.N.N` on a Windows runner (the outputs are Windows binaries and MSIs). It tests, builds the x64 and ARM64 builds, writes a zip per build and one `manifest.json`, signs the manifest with minisign, and publishes the zips, manifest, signature and the four MSIs as a GitHub Release.
 
 ```text
-dhivehi-speller-office-<v>.zip           program files + data\ (what the updater installs)
-manifest.json                            version, zip size and SHA-256, SHA-256 of every file
-manifest.json.minisig                    minisign signature of manifest.json
-dhivehi-speller-office-<v>-machine.msi   per-machine
-dhivehi-speller-office-<v>-user.msi      per-user
+dhivehi-speller-office-<v>.zip                 x64 program files + data\ (what the updater installs)
+dhivehi-speller-office-<v>-arm64.zip           ARM64 (Arm64EC) program files + data\
+manifest.json                                  version; per build the zip size and SHA-256 and the SHA-256 of every file
+manifest.json.minisig                          minisign signature of manifest.json
+dhivehi-speller-office-<v>-machine.msi         x64, per-machine
+dhivehi-speller-office-<v>-user.msi            x64, per-user
+dhivehi-speller-office-<v>-arm64-machine.msi   ARM64, per-machine
+dhivehi-speller-office-<v>-arm64-user.msi      ARM64, per-user
 ```
+
+- **ARM64 build.** Microsoft 365 on Windows on Arm is 64-bit Office running as Arm64EC (its `WINWORD.EXE` is an x64-compatible image with Arm64EC code; Click-to-Run reports `Platform` = `x64`). An Arm64EC process loads x64 and Arm64EC DLLs, but not classic ARM64 ones, so the speller DLL and the add-in are built for the Rust target `arm64ec-pc-windows-msvc` (native speed inside Word); the x64 build also loads there, under emulation. The build is cross-compiled on the x64 Windows runner with Visual Studio's ARM64EC tools and a static C runtime (`.cargo/config.toml`); `release.ps1` checks that every ARM64 file is an Arm64EC image. The MSIs are built with WiX `-arch arm64`.
+- **Manifest per build.** The top-level `zip` and `files` describe the x64 build, which is all that updaters before 0.2.0 read; the ARM64 build is in an `"arm64"` section with its own `zip` and `files`. Each updater knows its own build and installs only that one, so an ARM64 install stays ARM64 through updates.
 
 - The **public key** is `packaging/minisign.pub`, built into the updater.
 - The **secret key** is never in this repository or in build logs. The workflow reads it from the repository secret `MINISIGN_SECRET_KEY` (the whole unencrypted minisign secret key file, made with `minisign -G -W`), writes it to a temporary file for the one `minisign -S` call, and deletes it. A tag release fails if the secret is missing. To set the secret without the key touching a command line or a file in the working tree, pipe it into `gh secret set MINISIGN_SECRET_KEY -R alee-ibrahim/dhivehi-speller-office`.
 - **Rotating the key:** make a new pair, commit the new `minisign.pub` in a release signed with the *old* key (installed updaters only trust the key they carry), then switch the secret to the new key.
-- **Data-only release:** change only files in `data/` and tag. The workflow sees that nothing else changed since the last tag (`crates`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `mise.toml`, `packaging/minisign.pub`), checks that the previous release still verifies, and reuses its program files, so the updater swaps no DLL.
+- **Data-only release:** change only files in `data/` and tag. The workflow sees that nothing else changed since the last tag (`crates`, `.cargo`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `mise.toml`, `packaging/minisign.pub`), checks that the previous release still verifies, and reuses its program files, so the updater swaps no DLL.
 - **Test build:** a manual run of the workflow (`workflow_dispatch`, with a version) makes an unsigned build as a workflow artifact. The updater will not install it.
 - The CI workflow (`ci.yml`) builds and tests every push and pull request, and keeps an unsigned test package as an artifact.
 

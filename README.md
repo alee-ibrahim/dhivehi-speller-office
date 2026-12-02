@@ -29,7 +29,7 @@
 
 ## Requirements
 
-- Windows 10 or Windows 11, 64-bit.
+- Windows 10 or Windows 11, 64-bit. Windows 11 on Arm (Snapdragon PCs) too: use the `-arm64` installers.
 - **64-bit** Microsoft Office or Microsoft 365 (Office 2016 or newer). 32-bit Office is not supported yet. To check: in Word, **File > Account > About Word** shows "64-bit".
 
 ## Install
