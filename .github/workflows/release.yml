@@ -2,7 +2,7 @@
 # manifest.json + manifest.json.minisig covering both builds.
 #
 # Runner: windows-latest. The outputs are Windows DLLs/EXEs and MSIs (WiX), so this is a
-# Windows-only build, which is the documented exception to the Linux devbox runners.
+# Windows-only build, which is the documented exception to the self-hosted Linux runners.
 # The ARM64 build is cross-compiled on this x64 runner: Rust target arm64ec-pc-windows-msvc
 # (Office on Windows on Arm runs as Arm64EC, which loads x64 or Arm64EC DLLs, not plain ARM64)
 # linked with the MSVC ARM64EC build tools of the runner's Visual Studio. No ARM runner is needed.
