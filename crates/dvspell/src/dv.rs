@@ -14,6 +14,8 @@
 //! Arabic titles, religious terms, protected Arabic names) are flagged with the
 //! official dotted form first (`required_fix`, data/thikijehi-required.tsv),
 //! and the other word-level Academy rules (`rule_fix`, data/dba-spelling.tsv).
+//! Radheef wins: a Radheef headword, or a headword plus an ending, is never
+//! flagged by a rule or a suspect test (`radheef_form`, `radheef_known`).
 
 use crate::thaana::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -51,6 +53,9 @@ use params::*;
 /// Correct words the rules miss, confirmed by review (dv.ts DV_ALLOW).
 pub const DV_ALLOW: &[&str] = &["ފިރްޢައުނާއި", "ނުނިންމެންޏާ", "ހުށަހަޅާފިނަމަ", "އިސްތިލާޙުތައް", "އޮޑިޓަޑް"];
 const PREFIXES: &[&str] = &["މި", "އެ", "ނު"];
+/// One-letter suffix chains that are case endings (genitive, ablative, dative,
+/// comitative, indefinite, topic): the only short chains that count for Radheef precedence.
+pub const SHORT_ENDINGS: &[&str] = &["ގެ", "ން", "ށް", "ަށް", "ާއި", "ެއް", "ަކީ", "ަކު", "ަކާ", "ުން", "ިން", "ީން", "ުގެ", "ިގެ", "ީގެ", "ާގެ", "ޭގެ", "ްގެ"];
 const CLITICS: &[&str] = &["ތޯއޭ", "ތޯ", "ތަ", "ދޯ", "އޭ", "ނޭ", "ހޭ", "ޔޭ", "މެ", "ތީވެ", "ތީ", "ކަން", "ކަމަށް", "ކަމަށާއި", "ވެސް", "ހެއްޔެވެ", "ހެއްޔޭ", "ހެން", "ފަދަ"];
 
 /// Raw build data (dv-speller.json.gz).
@@ -92,6 +97,14 @@ pub struct DvSpeller {
     protected: FxHashSet<Word>,
     /// Radheef headwords exactly as listed.
     raw_heads: FxHashSet<Word>,
+    /// Join stems of the Radheef headwords only (ބޭނުން -> ބޭނުނ, ބޭނުމ), for `radheef_form`.
+    head_stems: FxHashSet<Word>,
+    /// Suffix chains that end in a particle the Academy writes apart (ވެސް, ނަމަ, އެކު …):
+    /// a word ending in one is two words, not a headword plus an ending.
+    particle_tails: FxHashSet<Word>,
+    short_endings: Vec<Vec<Ch>>,
+    /// Corpus forms dropped as likely typos (dv-speller.json.gz `suspects`).
+    suspects: FxHashSet<Word>,
     /// Rule 9, the book's named examples: dotted -> plain.
     reduce_named: FxHashMap<Word, Word>,
     /// Non-standard month spelling -> official.
@@ -120,6 +133,20 @@ pub struct DvSpeller {
 
 fn last(w: &[Ch]) -> Ch {
     *w.last().unwrap_or(&0)
+}
+/// The stems a sign-initial suffix joins to: the word minus its last sign, and
+/// for -ން / -ސް / -ށް also the sandhi stem (ބޭނުން -> ބޭނުމ-, ބަސް -> ބަހ-).
+fn join_stems(w: &[Ch]) -> Vec<Word> {
+    let mut out: Vec<Word> = vec![w[..w.len() - 1].into()];
+    let n = w.len();
+    if n >= 2 && w[n - 1] == SUKUN {
+        match w[n - 2] {
+            0x0782 => out.push([&w[..n - 2], &[0x0789]].concat().into()),          // ން -> މ
+            0x0790 | 0x0781 => out.push([&w[..n - 2], &[0x0780]].concat().into()), // ސް ށް -> ހ
+            _ => {}
+        }
+    }
+    out
 }
 fn ends_with(w: &[Ch], s: &[Ch]) -> bool {
     w.len() >= s.len() && &w[w.len() - s.len()..] == s
@@ -176,32 +203,16 @@ impl DvSpeller {
         // makeMorph
         let head_set = heads.clone();
         let mut stems: FxHashSet<Word> = FxHashSet::default();
-        let nn = u("ން");
-        let ss = u("ސް");
-        let sh = u("ށް");
-        let mut add_stem = |w: &[Ch]| {
-            stems.insert(w[..w.len() - 1].into());
-            if ends_with(w, &nn) {
-                let mut s = w[..w.len() - 2].to_vec();
-                s.push(0x0789);
-                stems.insert(s.into());
-            }
-            if ends_with(w, &ss) || ends_with(w, &sh) {
-                let mut s = w[..w.len() - 2].to_vec();
-                s.push(0x0780);
-                stems.insert(s.into());
-            }
-        };
         for h in &head_set {
             if skeleton_len(h) >= 2 && is_mark(last(h)) {
-                add_stem(h);
+                stems.extend(join_stems(h));
             }
         }
         for w in &order {
             let c = freq[w];
             let l = last(w);
             if c >= CORPUS_STEM_MIN_COUNT && (l == 0x07AA || l == SUKUN) && skeleton_len(w) >= 2 {
-                add_stem(w);
+                stems.extend(join_stems(w));
             }
         }
         let tails: FxHashSet<Word> = data.tails.iter().map(|t| u(t).into()).collect();
@@ -321,6 +332,18 @@ impl DvSpeller {
                 }
             }
         }
+        // Radheef precedence: the join stems of the headwords themselves, and the
+        // suffix chains that are really a stand-apart particle.
+        let mut head_stems: FxHashSet<Word> = FxHashSet::default();
+        // Only a final ު or sukun gives way to an ending (ގައުމު -> ގައުމަށް, ބޭނުން ->
+        // ބޭނުމަށް), as for the corpus stems; a final ަ does not (ދެހަ + ާސް is not ދެހާސް).
+        for h in &raw_heads {
+            let l = last(h);
+            if skeleton_len(h) >= 2 && (l == 0x07AA || l == SUKUN) {
+                head_stems.extend(join_stems(h));
+            }
+        }
+        let particle_tails: FxHashSet<Word> = tails.iter().filter(|t| particles.iter().any(|p| ends_with(t, p))).cloned().collect();
         let mut allow = FxHashSet::default();
         for a in DV_ALLOW {
             allow.insert(u(a).into_boxed_slice());
@@ -343,6 +366,10 @@ impl DvSpeller {
             required,
             protected,
             raw_heads,
+            head_stems,
+            particle_tails,
+            short_endings: SHORT_ENDINGS.iter().map(|e| u(e)).collect(),
+            suspects,
             reduce_named,
             months,
             house_numbers,
@@ -556,6 +583,49 @@ impl DvSpeller {
         })
     }
 
+    /// Radheef wins: a Radheef headword exactly as listed, or a headword plus a
+    /// suffix chain (with the sukun/fili change and sandhi at the join), is
+    /// correct. No Academy rule and no suspect test overrides it. A chain that
+    /// ends in a stand-apart particle (ވެސް, ނަމަ, އެކު …) does not count: that
+    /// is two words written together, not an ending. A one-letter chain counts
+    /// only when it is a case ending (`SHORT_ENDINGS`). One exception stays, for
+    /// an inflection never seen in the corpus only (`radheef_known`).
+    /// The ordinal ވަނަ after a Radheef number counts too (އައްޑިހަވަނަ).
+    pub fn radheef_form(&self, w: &[Ch]) -> bool {
+        const VANA: [Ch; 4] = [0x0788, 0x07A6, 0x0782, 0x07A6];
+        self.raw_heads.contains(w) || self.radheef_join(w) || (ends_with(w, &VANA) && w.len() > VANA.len() && self.raw_heads.contains(&w[..w.len() - VANA.len()]))
+    }
+    fn radheef_join(&self, w: &[Ch]) -> bool {
+        let start = 2.max(w.len().saturating_sub(self.max_tail));
+        for i in start..w.len() {
+            let t = &w[i..];
+            // A short chain (one letter) is a real ending only when it is a case
+            // ending; others (ރު, ދު, ސް, ާސް, ީމަ …) mostly cut a word in the wrong
+            // place (ހިޔާ + ރު is ހިޔާރު, which is ޚިޔާރު with ޚ dropped).
+            if !self.tails.contains(t) || self.particle_tails.contains(t) || (skeleton_len(t) < 2 && !self.short_endings.iter().any(|e| e.as_slice() == t)) {
+                continue;
+            }
+            let p = &w[..i];
+            let ok = if is_cons(t[0]) { self.raw_heads.contains(p) && is_mark(last(p)) && skeleton_len(p) >= 2 } else { self.head_stems.contains(p) };
+            if ok {
+                return true;
+            }
+        }
+        false
+    }
+    /// A Radheef form that is accepted outright. A headword always is. A
+    /// headword plus an ending is, when the corpus has it (even as a "suspect")
+    /// or it is not one cheap slip from a very common word: an unseen
+    /// ބަނުން + ވަނީ is still ބޭނުންވަނީ mistyped.
+    fn radheef_known(&self, w: &[Ch]) -> bool {
+        self.raw_heads.contains(w) || (self.radheef_join(w) && (self.seen(w) || self.suspect_seen(w) || !self.near_common(w)))
+    }
+    /// Seen in the corpus but dropped from the counts as a suspect (a rare
+    /// form one slip from a common one).
+    fn suspect_seen(&self, w: &[Ch]) -> bool {
+        self.suspects.contains(w)
+    }
+
     /// True when the word is spelt correctly (or we cannot tell). Cached.
     pub fn known(&self, w: &[Ch]) -> bool {
         if let Ok(c) = self.cache.lock() {
@@ -563,14 +633,7 @@ impl DvSpeller {
                 return v;
             }
         }
-        let mut v = self.plain_known(w) && !self.mixed_dots(w);
-        if !v {
-            let f = fold_dotted(w);
-            v = f != w && !self.mixed_dots(w) && self.plain_known(&f) && !self.rare_near_common(&f);
-        }
-        if v && self.rule_fix(w).is_some() {
-            v = false;
-        }
+        let v = self.radheef_known(w) || self.known_by_rules(w);
         if let Ok(mut c) = self.cache.lock() {
             if c.len() > 200_000 {
                 c.clear();
@@ -578,6 +641,15 @@ impl DvSpeller {
             c.insert(w.into(), v);
         }
         v
+    }
+
+    fn known_by_rules(&self, w: &[Ch]) -> bool {
+        let mut v = self.plain_known(w) && !self.mixed_dots(w);
+        if !v {
+            let f = fold_dotted(w);
+            v = f != w && !self.mixed_dots(w) && self.plain_known(&f) && !self.rare_near_common(&f);
+        }
+        v && self.rule_fix(w).is_none()
     }
 
     /// Up to `n` corrections, best first, each with its Thaana distance.
@@ -704,9 +776,10 @@ impl DvSpeller {
     }
 
     /// A Dhivehi Academy spelling rule this word breaks, with the correct form.
-    /// Checked before the dictionary: a rule flag wins over "the word is in the corpus".
+    /// Checked before the corpus: a rule flag wins over "the word is in the corpus",
+    /// but never for a Radheef form (`radheef_form`): Radheef wins over every rule.
     pub fn rule_fix(&self, w: &[Ch]) -> Option<(Vec<Ch>, Rule)> {
-        if skeleton_len(w) < 2 {
+        if skeleton_len(w) < 2 || self.radheef_form(w) {
             return None;
         }
         if let Some(d) = self.required_fix(w) {
@@ -805,7 +878,7 @@ impl DvSpeller {
     /// word glued to a scale word (ސަތޭކަ, ހާސް, ލައްކަ, މިލިއަން, ބިލިއަން), with
     /// an optional ordinal ވަނަ, which stays joined (§5(ނ)): ދެހާސް -> ދެ ހާސް,
     /// ދެހާސްވަނަ -> ދެ ހާސްވަނަ. Single-word numbers (ދުވިސައްތަ, ހާހާ, ފަސްދޮޅަސް)
-    /// stay whole. Radheef's one-word ފަސްސަތޭކަ is flagged too: the 2024 rule wins.
+    /// stay whole. Radheef's one-word ފަސްސަތޭކަ is not flagged: Radheef wins (`rule_fix`).
     fn number_apart(&self, w: &[Ch]) -> Option<Vec<Ch>> {
         let vana = u("ވަނަ");
         let body = if ends_with(w, &vana) { &w[..w.len() - vana.len()] } else { w };
@@ -925,7 +998,7 @@ pub enum Rule {
     ParticleApart,
     /// Word division 2024 §5(ށ): each number word apart (ދެ ހާސް).
     NumberApart,
-    /// House number spellings: 80 is އަށްޑިހަ, 200 is ދުއިސައްތަ (Radheef lists both 80 forms).
+    /// House number spelling: 200 is ދުއިސައްތަ (the 80 entry, އައްޑިހަ, is a Radheef headword, so it never applies).
     HouseNumber,
     /// Thikijehi rule 11: ު, not a sukun, on ޢ / ޣ inside an Arabic word (މަޢުލޫމާތު).
     SukunAsUbufili,
