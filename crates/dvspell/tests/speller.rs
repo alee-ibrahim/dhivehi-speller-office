@@ -152,9 +152,9 @@ fn dba_rules() {
     let first = |w: &str| s(&dv.suggest(&u(w), 3)[0]);
     // Each rule: flagged, correct form first.
     for (w, want, rule) in [
-        ("ޤައުމު", "ގައުމު", Rule::PlainNamed),          // thikijehi rule 9, named example
-        ("ޤައުމަށް", "ގައުމަށް", Rule::PlainNamed),      // ... inflected (dative)
-        ("ޙަޤީޤަތް", "ހަގީގަތް", Rule::PlainNamed),
+        ("ޤަވާޢިދު", "ގަވާއިދު", Rule::PlainNamed),      // thikijehi rule 9, named example (not in Radheef dotted)
+        ("ޤަވާޢިދަށް", "ގަވާއިދަށް", Rule::PlainNamed),  // ... inflected (dative)
+        ("އަޞްލު", "އަސްލު", Rule::PlainNamed),
         ("ޛިކުރު", "ޒިކުރު", Rule::AlwaysPlain),          // rule 5
         ("ޟަރޫރީ", "ޒަރޫރީ", Rule::AlwaysPlain),
         ("ހިޔާލު", "ޚިޔާލު", Rule::KeepDhivehiSounds),   // rule 3
@@ -183,11 +183,9 @@ fn dba_rules() {
         ("ދެހާސް", "ދެ ހާސް", Rule::NumberApart),
         ("އެއްހާސް", "އެއް ހާސް", Rule::NumberApart),
         ("ދެހާސްވަނަ", "ދެ ހާސްވަނަ", Rule::NumberApart),
-        ("ފަސްސަތޭކަ", "ފަސް ސަތޭކަ", Rule::NumberApart),
         ("ހަތަރުލައްކަ", "ހަތަރު ލައްކަ", Rule::NumberApart),
-        // house number spellings: 80 is އަށްޑިހަ, 200 is ދުއިސައްތަ (also inflected)
-        ("އައްޑިހަ", "އަށްޑިހަ", Rule::HouseNumber),
-        ("އައްޑިހަވަނަ", "އަށްޑިހަވަނަ", Rule::HouseNumber),
+        ("ހަތަރުސަތޭކަ", "ހަތަރު ސަތޭކަ", Rule::NumberApart),
+        // house number spelling: 200 is ދުއިސައްތަ (also inflected); ދުވިސައްތަ is not in Radheef
         ("ދުވިސައްތަ", "ދުއިސައްތަ", Rule::HouseNumber),
         ("ދުވިސައްތައަށް", "ދުއިސައްތައަށް", Rule::HouseNumber),
         ("ދުވިސައްތަވަނަ", "ދުއިސައްތަވަނަ", Rule::HouseNumber),
@@ -215,4 +213,64 @@ fn dba_rules() {
     // An Arabic name after a title keeps its letters (rule 5 is not applied to it).
     assert!(spell_issues(&u("ޢަދަދު"), dv, &none).len() == 1, "ޢަދަދު flagged in text");
     assert!(spell_issues(&u("ރައީސް ޛާކިރު"), dv, &none).iter().all(|i| dv.rule_fix(&i.word).map(|(_, r)| r) != Some(Rule::AlwaysPlain)));
+}
+
+#[test]
+fn radheef_wins() {
+    use dvspell::thaana::{is_cons, is_mark, skeleton_len};
+    let dv = dvspell::shipped();
+    let data = dvspell::shipped_data();
+    // Every Radheef headword is accepted, as a word and as a paragraph in Word:
+    // no Academy rule and no suspect test overrides the dictionary.
+    let flagged: Vec<&String> = data.heads.iter().filter(|h| !dv.known(&u(h)) || !spell_issues(&u(h), dv, &none).is_empty()).collect();
+    assert!(flagged.is_empty(), "{} Radheef headwords flagged, e.g. {:?}", flagged.len(), &flagged[..flagged.len().min(20)]);
+    // Radheef headwords the rules used to flag: dotted ones (rules 5 and 9, both
+    // ways), ޜ, numbers Radheef lists, a month spelling Radheef lists.
+    for w in [
+        "ޤައުމު", "ޙަޤީޤަތް", "މަޤްޞަދު", "ތަޙުޤީޤު", "ހަދީޘް", "އުސްތާޛު", "ވާރިޘު", "ކައުޘަރު", "ނަޞޭޙަތްތެރިވުން", "އިސްތިޢުފާ", "ބަޠަލު",
+        "ރަފީގު", "ފައިސަލާ", "ސައުދަ", "އަހުން", "އައްޑިހަ", "ފަސްސަތޭކަ", "ސެޕްޓެމްބަރު",
+    ] {
+        assert!(dv.known(&u(w)), "{w}: a Radheef headword");
+        assert_eq!(dv.rule_fix(&u(w)), None, "{w}: no rule overrides Radheef");
+    }
+    // ... and with an ending (a suffix chain after a headword), or the ordinal ވަނަ after a number.
+    for w in ["ޤައުމަށް", "ޤައުމުގެ", "ހަދީޘްތައް", "އުސްތާޛުގެ", "އައްޑިހަވަނަ", "ފަސްސަތޭކައަށް"] {
+        assert_eq!(dv.rule_fix(&u(w)), None, "{w}: no rule overrides Radheef + ending");
+        assert!(dv.known(&u(w)), "{w}: a Radheef headword with an ending");
+    }
+    // The rules still apply to words that are not in Radheef.
+    for w in ["ގައުމު", "ހަގީގަތް", "ތަހުގީގު"] {
+        assert!(dv.known(&u(w)), "{w}: plain spelling stays correct");
+    }
+    // (ހިޔާރު is not ހިޔާ + ރު, nor ހަހާސް ހަސް + ާސް: a one-letter chain counts only as a case ending.)
+    for w in ["ދުވިސައްތަ", "ޑިސެމްބަރު", "ރަމަޒާން", "ޢަދަދު", "ދެހާސް", "އަހަރުވެސް", "ވާނަމަ", "ހިޔާރު", "ހަހާސް"] {
+        assert!(!dv.known(&u(w)) && dv.rule_fix(&u(w)).is_some(), "{w}: not in Radheef, the rule stands");
+    }
+    // A sample of headword + suffix chain: never flagged by a rule (one headword in 25, every chain).
+    let particles = ["ވެސް", "ނަމަ", "ފަދަ", "ޓަކައި", "ފިޔަވައި", "މެނުވީ", "ކަހަލަ", "ނުވަތަ", "އެކަމަކު", "އެކު"].map(u);
+    let short: Vec<Vec<u16>> = dvspell::dv::SHORT_ENDINGS.iter().map(|e| u(e)).collect();
+    let tails: Vec<Vec<u16>> =
+        data.tails.iter().map(|t| u(t)).filter(|t| !particles.iter().any(|p| t.ends_with(p)) && (skeleton_len(t) >= 2 || short.contains(t))).collect();
+    let mut bad = Vec::new();
+    for h in data.heads.iter().step_by(25) {
+        let w = u(h);
+        if skeleton_len(&w) < 2 || !is_mark(*w.last().unwrap()) {
+            continue;
+        }
+        for t in &tails {
+            // A sign-initial ending replaces a final ު or sukun only (ގައުމު -> ގައުމަށް).
+            let l = *w.last().unwrap();
+            let form = if is_cons(t[0]) {
+                [w.as_slice(), t].concat()
+            } else if l == 0x07AA || l == 0x07B0 {
+                [&w[..w.len() - 1], t.as_slice()].concat()
+            } else {
+                continue;
+            };
+            if let Some((_, r)) = dv.rule_fix(&form) {
+                bad.push((s(&form), r));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} headword + ending forms flagged by a rule, e.g. {:?}", bad.len(), &bad[..bad.len().min(20)]);
 }

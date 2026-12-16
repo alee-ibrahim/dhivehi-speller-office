@@ -41,6 +41,11 @@ pub fn parse_data(json: &str) -> DvData {
     DvData { heads: arr("heads"), tails: arr("tails"), suspects: arr("suspects"), required: String::new(), spelling: String::new() }
 }
 
+/// The embedded word data (Radheef headwords, suffix chains, suspects), as shipped.
+pub fn shipped_data() -> DvData {
+    parse_data(&gunzip(DATA_GZ))
+}
+
 /// The speller over the embedded data (built once, ~0.3 s).
 pub fn shipped() -> &'static DvSpeller {
     static S: OnceLock<DvSpeller> = OnceLock::new();
